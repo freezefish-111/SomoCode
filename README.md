@@ -11,9 +11,12 @@ Built with Electron, React and TypeScript, SomoCode ships with a bundled coding-
 - **Bring your own models** — OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, xAI and Mistral presets, plus unlimited custom OpenAI-compatible or Anthropic-compatible providers. Add your own API keys, test the connection, and fetch the model list.
 - **Ollama & GGUF discovery** — auto-discovers locally installed Ollama models (configurable URL and refresh interval) and scans folders (including deep scans) for `.gguf` files, reading each file's real architecture, parameter count, quantization, and context length from GGUF metadata. GGUF models run on the bundled `llama-server` runtime.
 - **A real workspace agent** — streaming chat with visible reasoning, tool calling with Markdown diffs, and approval prompts:
-  - `read_file`, `write_file`, `edit_file`, `list_files`, `search_files`, `run_command`
+  - `read_file`, `write_file`, `edit_file`, `list_files`, `search_files`, `run_command`, `fetch_url`, `save_snapshot`, `list_snapshots`
   - Permission modes: **Ask**, **Auto-edit**, **Full-auto**, **Read-only**
   - Per-session workspace selection, project list, step limit, command timeout, and workspace-boundary protection
+- **Plan & Build modes** — switch any session between **Build** (full tools) and **Plan** (read-only research: inspect files and the web, then produce an implementation plan without touching the workspace). The mode is saved per session and shown in the chat header.
+- **Workspace snapshots** — checkpoint a project at any moment and later review changes as a line diff, restore the checkpoint, or delete it. Restores first save a safety snapshot of the current state, and the agent can create checkpoints itself with `save_snapshot`.
+- **Read the web** — the `fetch_url` tool fetches public http(s) pages for the agent, converts HTML to readable text, strips scripts/styles, and truncates long pages.
 - **Custom skills** — eight built-in Markdown skills (code review, debugging, docs, explain, git workflow, refactoring, security review, testing) plus your own skills with full CRUD, enable/disable toggles, import from Markdown/text files, and restore-built-ins.
 - **Six languages** — 简体中文, 繁體中文, 日本語, English, 한국어, Deutsch — covering the entire UI, onboarding, and messages.
 - **Deep settings** — dark/light/system themes, accent colours, font scale, compact mode, send shortcut, reasoning visibility, auto-title, sampling parameters, reasoning effort, context size, CPU threads / GPU layers, keep-loaded idle timer, custom runtime path, scan behaviour, permission modes, step/time limits, data export, and update checks.
@@ -81,6 +84,8 @@ npm run pack:msi   # installer: release/SomoCode-Setup-1.0.0-x64.msi (UD-IQ2_M)
 - Choose a workspace folder per session, or pick from saved projects; a default `Documents\SomoCode Projects` folder is created on first launch.
 - Streaming responses with collapsible reasoning, syntax-highlighted Markdown/GFM, copy buttons, and per-tool timing.
 - Tool calls render as cards with arguments, results, and inline diffs. Sensitive actions show an approval bar with **Allow once / Always allow / Deny**.
+- **Plan/Build switch** in the composer: Plan mode offers only read-only tools (`read_file`, `list_files`, `search_files`, `fetch_url`) and asks the model for a concrete plan; Build mode unlocks edits and shell commands.
+- **Snapshots menu** in the composer: create a checkpoint, review added/modified/deleted files with line diffs, restore (with an automatic pre-restore backup), or delete snapshots.
 - Stop generation at any time; stale runs are aborted when deleting a session.
 
 ### Models page
@@ -102,7 +107,7 @@ npm run pack:msi   # installer: release/SomoCode-Setup-1.0.0-x64.msi (UD-IQ2_M)
 - **Appearance:** theme (dark / light / system), accent colour, font scale, compact mode, reasoning visibility, live preview.
 - **Models & runtime:** default model, Ollama URL and refresh interval, startup/deep scan toggles, GGUF scan depth, custom runtime path, context size (default 8192), max reply tokens, temperature, top-p, reasoning effort, CPU threads, GPU layers, keep-loaded minutes.
 - **Permissions:** default permission mode (Ask / Auto-edit / Full-auto / Read-only), workspace-boundary override, max agent steps, command timeout.
-- **Data & about:** open data / skills / logs folders, export or clear sessions, reset settings, version and GitHub links, check for updates.
+- **Data & about:** open data / skills / snapshots / logs folders, export or clear sessions, reset settings, version and GitHub links, check for updates.
 
 ### Languages
 
@@ -130,13 +135,14 @@ electron/
     ollama.ts             Ollama discovery
     runtime.ts            llama-server lifecycle
     skills.ts             Built-in + user skills
+    snapshots.ts          Workspace checkpoints (create/list/diff/restore)
     sessions.ts           Sessions & projects persistence
     settings.ts           Settings, providers, DPAPI-encrypted secrets vault
     tools.ts              Workspace tools + permissions + glob/regex search
     paths.ts, jsonStore.ts, logger.ts
 shared/                   Types, defaults, provider presets
 src/
-  components/             Chat, composer, model picker, sidebar, onboarding, UI kit
+  components/             Chat, composer, snapshot manager, model picker, sidebar, onboarding, UI kit
   pages/                  Models, Skills, Settings
   store/                  Zustand app store
   i18n/                   Six locale files
@@ -151,7 +157,7 @@ tests/                    Node test runner suites
 
 ## Data locations & privacy
 
-- App data: `%APPDATA%\SomoCode\` — `settings.json`, `providers.json`, `secrets.json`, `sessions.json`, `projects.json`, `skills\`, `logs\`, window state.
+- App data: `%APPDATA%\SomoCode\` — `settings.json`, `providers.json`, `secrets.json`, `sessions.json`, `projects.json`, `skills\`, `snapshots\`, `logs\`, window state.
 - API keys are encrypted at rest with Electron `safeStorage` (Windows DPAPI) and never logged; IPC only exposes whether a key exists.
 - Chat requests go directly from your machine to the provider or local runtime you chose. There is no SomoCode backend.
 - The update checker only calls `https://api.github.com/repos/freezefish-111/SomoCode/releases/latest` (and can be disabled in Settings).
@@ -160,8 +166,12 @@ tests/                    Node test runner suites
 
 ```powershell
 npm run typecheck   # renderer + electron TypeScript projects
-npm test            # 15 tests: GGUF parsing, skills, tools/permissions, context budgeting
+npm test            # 21 tests: GGUF parsing, skills, tools/permissions, snapshots/diffs, context budgeting
 ```
+
+## Acknowledgements
+
+SomoCode's interfaces and workflows were designed independently, but a few agent-workbench ideas were inspired by other open-source projects. In particular, Plan/Build modes, workspace checkpoints with diff review, and web page reading follow concepts seen in the [EAgent](https://github.com/YaoGaoChaoLe/EAgent) project (GPL-3.0). SomoCode's implementations are original code and share no source with it.
 
 ## License
 

@@ -52,4 +52,3 @@ win:
   artifactName: ${productName}-Portable-${version}-${arch}.${ext}
   target:
     - dir
-    - zip

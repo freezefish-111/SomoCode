@@ -14,7 +14,12 @@ export class SessionStore {
   private store = new JsonStore<SessionsData>(sessionsFile(), () => ({ sessions: [] }), (raw) => {
     const data = raw as Partial<SessionsData>;
     const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    return { sessions: sessions.filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages)) };
+    return {
+      sessions: sessions
+        .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages))
+        // Older session files predate Plan/Build modes.
+        .map((s) => ({ ...s, mode: s.mode === 'plan' ? 'plan' : 'build' })),
+    };
   });
   private projectStore = new JsonStore<ProjectInfo[]>(projectsFile(), () => []);
 
@@ -46,6 +51,7 @@ export class SessionStore {
       updatedAt: now,
       modelRef: payload.modelRef || defaults.modelRef || BUNDLED_MODEL_ID,
       skills: defaults.defaultSkills,
+      mode: 'build',
       messages: [],
       pinned: false,
     };
@@ -54,9 +60,10 @@ export class SessionStore {
     return session;
   }
 
+  // Session fields the renderer may patch (mode switches Plan/Build without recreating a session).
   update(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'projectPath' | 'modelRef' | 'skills' | 'pinned' | 'messages' | 'updatedAt'>>,
+    patch: Partial<Pick<Session, 'title' | 'projectPath' | 'modelRef' | 'skills' | 'mode' | 'pinned' | 'messages' | 'updatedAt'>>,
   ): Session | undefined {
     let updated: Session | undefined;
     this.store.update((data) => ({

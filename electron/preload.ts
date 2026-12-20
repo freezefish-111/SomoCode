@@ -55,6 +55,14 @@ const api: SomoApi = {
     restoreBuiltins: () => ipcRenderer.invoke('skills:restore-builtins'),
     openFolder: () => ipcRenderer.invoke('skills:open-folder'),
   },
+  snapshots: {
+    list: (workspacePath) => ipcRenderer.invoke('snapshots:list', workspacePath),
+    create: (workspacePath, label) => ipcRenderer.invoke('snapshots:create', workspacePath, label),
+    compare: (id) => ipcRenderer.invoke('snapshots:compare', id),
+    restore: (id) => ipcRenderer.invoke('snapshots:restore', id),
+    remove: (id) => ipcRenderer.invoke('snapshots:remove', id),
+    openFolder: () => ipcRenderer.invoke('snapshots:open-folder'),
+  },
   sessions: {
     list: () => ipcRenderer.invoke('sessions:list'),
     get: (id) => ipcRenderer.invoke('sessions:get', id),

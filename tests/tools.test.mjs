@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -9,7 +10,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
 const tools = require(path.join(root, 'dist-electron', 'electron', 'lib', 'tools.js'));
 const { DEFAULT_SETTINGS } = require(path.join(root, 'dist-electron', 'shared', 'defaults.js'));
-const { executeTool, permissionForTool, toolCategory, TOOL_DEFINITIONS } = tools;
+const { executeTool, permissionForTool, toolCategory, isToolAllowedInPlan, TOOL_DEFINITIONS } = tools;
 
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'somo-tools-test-'));
 test.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
@@ -24,12 +25,19 @@ function ctx(overrides = {}) {
 
 test('tool definitions cover the core workspace tools with JSON schemas', () => {
   const names = TOOL_DEFINITIONS.map((t) => t.name);
-  for (const name of ['read_file', 'write_file', 'edit_file', 'list_files', 'search_files', 'run_command']) {
+  for (const name of ['read_file', 'write_file', 'edit_file', 'list_files', 'search_files', 'run_command', 'fetch_url', 'save_snapshot', 'list_snapshots']) {
     assert.ok(names.includes(name), `missing tool ${name}`);
   }
   for (const def of TOOL_DEFINITIONS) {
     assert.ok(def.description.length > 20);
     assert.equal(def.parameters.type, 'object');
+  }
+});
+
+test('plan mode only exposes read-only research tools', () => {
+  for (const name of ['read_file', 'list_files', 'search_files', 'fetch_url']) assert.equal(isToolAllowedInPlan(name), true, name);
+  for (const name of ['write_file', 'edit_file', 'run_command', 'save_snapshot', 'list_snapshots']) {
+    assert.equal(isToolAllowedInPlan(name), false, name);
   }
 });
 
@@ -116,6 +124,73 @@ test('search_files finds regex matches and honours glob filters', async () => {
   const none = await executeTool('search_files', { pattern: 'not-present-anywhere' }, c);
   assert.equal(none.ok, true);
   assert.match(none.result, /No matches/);
+});
+
+test('fetch_url reads pages over http and converts HTML to text', async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/page') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(
+        '<html><head><title>Test Page</title><style>.x{color:red}</style></head><body><h1>Hello</h1><script>evil()</script><p>A &amp; B</p></body></html>',
+      );
+    } else if (req.url === '/raw') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('line one\nline two');
+    } else {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('missing');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  try {
+    const page = await executeTool('fetch_url', { url: `http://127.0.0.1:${port}/page` }, ctx());
+    assert.equal(page.ok, true);
+    assert.match(page.result, /HTTP 200/);
+    assert.match(page.result, /Title: Test Page/);
+    assert.match(page.result, /Hello/);
+    assert.match(page.result, /A & B/);
+    assert.ok(!page.result.includes('evil()'), 'scripts should be stripped');
+
+    const raw = await executeTool('fetch_url', { url: `http://127.0.0.1:${port}/raw` }, ctx());
+    assert.equal(raw.ok, true);
+    assert.match(raw.result, /line one\nline two/);
+
+    const missing = await executeTool('fetch_url', { url: `http://127.0.0.1:${port}/nope` }, ctx());
+    assert.equal(missing.ok, false);
+    assert.match(missing.result, /HTTP 404/);
+
+    const invalid = await executeTool('fetch_url', { url: 'file:///etc/passwd' }, ctx());
+    assert.equal(invalid.ok, false);
+    assert.match(invalid.result, /http/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('save_snapshot and list_snapshots use the injected snapshot service', async () => {
+  const stored = [];
+  const c = ctx();
+  c.snapshots = {
+    create: async (workspace, label) => {
+      const meta = { id: `snap_${stored.length + 1}`, label: label || 'auto', workspace, createdAt: Date.now(), totalFiles: 3, totalBytes: 1024 };
+      stored.unshift(meta);
+      return meta;
+    },
+    list: () => stored,
+  };
+  const saved = await executeTool('save_snapshot', { label: 'before refactor' }, c);
+  assert.equal(saved.ok, true);
+  assert.match(saved.result, /before refactor/);
+  assert.match(saved.result, /3 file/);
+
+  const listed = await executeTool('list_snapshots', {}, c);
+  assert.equal(listed.ok, true);
+  assert.match(listed.result, /snap_1/);
+
+  const unavailable = await executeTool('save_snapshot', {}, ctx());
+  assert.equal(unavailable.ok, false);
+  assert.match(unavailable.result, /Snapshots are not available/);
 });
 
 test('run_command runs inside the workspace and reports exit codes', async () => {

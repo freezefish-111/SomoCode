@@ -5,6 +5,8 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 export type AccentColor = 'amber' | 'orange' | 'teal' | 'blue' | 'violet' | 'rose';
 export type PermissionMode = 'ask' | 'auto-edit' | 'full-auto' | 'readonly';
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+/** Conversation mode: "plan" restricts the agent to read-only research tools; "build" lets it edit and run commands. */
+export type ChatMode = 'build' | 'plan';
 
 export interface Settings {
   version: number;
@@ -174,8 +176,50 @@ export interface Session {
   modelRef: string;
   /** null = inherit globally enabled skills; array = explicit per-session set. */
   skills: string[] | null;
+  /** Plan mode keeps the agent read-only and focused on producing an implementation plan. */
+  mode: ChatMode;
   messages: ChatMessage[];
   pinned?: boolean;
+}
+
+export interface SnapshotMeta {
+  id: string;
+  label: string;
+  workspace: string;
+  createdAt: number;
+  totalFiles: number;
+  totalBytes: number;
+}
+
+export type SnapshotChangeStatus = 'added' | 'modified' | 'deleted';
+
+export interface SnapshotDiffLine {
+  kind: 'ctx' | 'add' | 'del' | 'hunk';
+  text: string;
+}
+
+export interface SnapshotFileChange {
+  path: string;
+  status: SnapshotChangeStatus;
+  added: number;
+  removed: number;
+  binary?: boolean;
+  truncated?: boolean;
+  diff?: SnapshotDiffLine[];
+}
+
+export interface SnapshotCompareResult {
+  snapshotId: string;
+  workspace: string;
+  changes: SnapshotFileChange[];
+  unchanged: number;
+  /** True when some change previews were omitted or clipped to keep the response manageable. */
+  truncated?: boolean;
+}
+
+export interface SnapshotRestoreResult {
+  restored: number;
+  removed: number;
 }
 
 export interface ApprovalRequest {
@@ -204,6 +248,7 @@ export interface AppInfo {
   userDataPath: string;
   skillsPath: string;
   sessionsPath: string;
+  snapshotsPath: string;
   isPackaged: boolean;
   hasBundledRuntime: boolean;
   hasBundledModel: boolean;
@@ -259,6 +304,7 @@ export interface SessionsPatch {
   projectPath?: string;
   modelRef?: string;
   skills?: string[] | null;
+  mode?: ChatMode;
   pinned?: boolean;
 }
 
@@ -313,6 +359,14 @@ export interface SomoApi {
     toggle(id: string, enabled: boolean): Promise<Skill | undefined>;
     importFiles(): Promise<Skill[]>;
     restoreBuiltins(): Promise<Skill[]>;
+    openFolder(): Promise<void>;
+  };
+  snapshots: {
+    list(workspacePath: string): Promise<SnapshotMeta[]>;
+    create(workspacePath: string, label?: string): Promise<SnapshotMeta>;
+    compare(id: string): Promise<SnapshotCompareResult>;
+    restore(id: string): Promise<SnapshotRestoreResult>;
+    remove(id: string): Promise<void>;
     openFolder(): Promise<void>;
   };
   sessions: {

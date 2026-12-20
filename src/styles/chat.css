@@ -1626,3 +1626,203 @@
     padding-left: 14px;
   }
 }
+
+/* ── Plan/Build modes & workspace snapshots ─────────────────────────────── */
+.composer-bar-left {
+  flex-wrap: wrap;
+}
+.mode-chip.is-plan {
+  color: var(--violet);
+}
+.mode-chip.is-plan:hover {
+  background: var(--violet-soft);
+}
+.topbar-badge-plan {
+  background: var(--violet-soft);
+  color: var(--violet);
+}
+
+.snapshot-menu-wrap {
+  position: relative;
+}
+.snapshot-popover {
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: 400px;
+  max-height: 540px;
+  padding: 4px;
+  overflow-y: auto;
+  transform-origin: bottom left;
+}
+.snapshot-create {
+  width: calc(100% - 18px);
+  margin: 2px 9px 8px;
+  justify-content: center;
+}
+.snapshot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 320px;
+  padding: 2px;
+  overflow-y: auto;
+}
+.snapshot-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  transition: background 0.12s ease;
+}
+.snapshot-item:hover {
+  background: var(--bg-hover);
+}
+.snapshot-item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-panel-2);
+  color: var(--text-3);
+}
+.snapshot-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.snapshot-item-label {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snapshot-item-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.68rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snapshot-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 1px;
+  opacity: 0.7;
+  transition: opacity 0.12s ease;
+}
+.snapshot-item:hover .snapshot-item-actions {
+  opacity: 1;
+}
+
+.snapshot-no-changes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 34px 20px;
+  color: var(--green);
+  font-size: 0.86rem;
+}
+.snapshot-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.snapshot-diff-file {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.snapshot-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-faint);
+  background: var(--bg-panel-2);
+}
+.snapshot-status {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.snapshot-status.is-added {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.snapshot-status.is-modified {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.snapshot-status.is-deleted {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.snapshot-diff-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snapshot-diff-meta {
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+.diff-add-count {
+  color: var(--green);
+}
+.diff-del-count {
+  color: var(--danger);
+}
+.snapshot-diff-body {
+  max-height: 320px;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+.snapshot-diff-line {
+  padding: 0 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.snapshot-diff-line.is-add {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.snapshot-diff-line.is-del {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.snapshot-diff-line.is-hunk {
+  margin: 4px 0;
+  color: var(--text-4);
+  background: var(--bg-hover);
+}
+.snapshot-diff-note {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-faint);
+  color: var(--text-3);
+  font-size: 0.7rem;
+}

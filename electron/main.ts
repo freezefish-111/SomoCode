@@ -17,6 +17,7 @@ import { LlamaRuntime } from './lib/runtime';
 import { SkillsService } from './lib/skills';
 import { SessionStore } from './lib/sessions';
 import { AgentService } from './lib/agent';
+import { SnapshotService } from './lib/snapshots';
 import { fetchProviderModels, testProviderConnection } from './lib/llm';
 import {
   bundledModelPath,
@@ -28,6 +29,7 @@ import {
   resourcesRoot,
   sessionsFile,
   settingsFile,
+  snapshotsDir,
   userDataDir,
   userSkillsDir,
 } from './lib/paths';
@@ -45,6 +47,7 @@ let models: ModelsService;
 let runtime: LlamaRuntime;
 let skills: SkillsService;
 let sessions: SessionStore;
+let snapshots: SnapshotService;
 let agent: AgentService;
 
 const gotLock = app.requestSingleInstanceLock();
@@ -243,6 +246,7 @@ function registerIpc(): void {
       userDataPath: userDataDir(),
       skillsPath: userSkillsDir(),
       sessionsPath: sessionsFile(),
+      snapshotsPath: snapshotsDir(),
       isPackaged: app.isPackaged,
       hasBundledRuntime: fs.existsSync(bundledRuntimeExe()),
       hasBundledModel: fs.existsSync(modelPath),
@@ -342,6 +346,16 @@ function registerIpc(): void {
   ipcMain.handle('app:check-updates', () => checkUpdates());
   ipcMain.handle('app:open-logs', async () => {
     await shell.openPath(logsDir());
+  });
+
+  // ── Workspace snapshots ────────────────────────────────────────────────────
+  ipcMain.handle('snapshots:list', (_e, workspacePath: string) => snapshots.list(String(workspacePath || '')));
+  ipcMain.handle('snapshots:create', (_e, workspacePath: string, label?: string) => snapshots.create(String(workspacePath || ''), label));
+  ipcMain.handle('snapshots:compare', (_e, id: string) => snapshots.compare(String(id || '')));
+  ipcMain.handle('snapshots:restore', (_e, id: string) => snapshots.restore(String(id || '')));
+  ipcMain.handle('snapshots:remove', (_e, id: string) => snapshots.remove(String(id || '')));
+  ipcMain.handle('snapshots:open-folder', async () => {
+    await shell.openPath(snapshotsDir());
   });
   ipcMain.handle('app:relaunch', () => {
     runtime.forceKillSync();
@@ -496,7 +510,8 @@ app.whenReady().then(() => {
   models = new ModelsService(settingsStore, providers, (channel, data) => sendToWindows(channel, data));
   skills = new SkillsService();
   sessions = new SessionStore();
-  agent = new AgentService(settingsStore, providers, models, skills, sessions, runtime, (channel, data) => sendToWindows(channel, data));
+  snapshots = new SnapshotService();
+  agent = new AgentService(settingsStore, providers, models, skills, sessions, runtime, snapshots, (channel, data) => sendToWindows(channel, data));
 
   ensureDir(defaultWorkspaceDir());
   registerIpc();

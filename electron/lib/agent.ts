@@ -20,7 +20,8 @@ import type { LlamaRuntime } from './runtime';
 import type { ProviderStore, SettingsStore } from './settings';
 import type { SessionStore } from './sessions';
 import type { SkillsService } from './skills';
-import { TOOL_DEFINITIONS, executeTool, permissionForTool, summarizeToolCall } from './tools';
+import type { SnapshotService } from './snapshots';
+import { TOOL_DEFINITIONS, executeTool, isToolAllowedInPlan, permissionForTool, summarizeToolCall } from './tools';
 import { streamChat, type LlmMessage, type LlmToolCall } from './llm';
 
 type Emit = (channel: string, payload: unknown) => void;
@@ -148,16 +149,27 @@ function historyToLlm(messages: ChatMessage[]): LlmMessage[] {
   return merged.slice(-40);
 }
 
-function buildSystemPrompt(settings: Settings, workspace: string, skillsSection: string, toolsEnabled: boolean): string {
+function buildSystemPrompt(settings: Settings, workspace: string, skillsSection: string, toolsEnabled: boolean, planMode: boolean): string {
   const modeNotes: Record<Settings['permissionMode'], string> = {
     ask: 'Ask mode: the user must approve every file edit and shell command before it runs.',
     'auto-edit': 'Auto-edit mode: file writes/edits run automatically; shell commands still need approval.',
     'full-auto': 'Full-auto mode: file edits and shell commands run without asking. Be careful and verify your changes.',
     readonly: 'Read-only mode: do not modify files or run shell commands. Only inspect and explain.',
   };
+  const availableTools = planMode ? TOOL_DEFINITIONS.filter((t) => isToolAllowedInPlan(t.name)) : TOOL_DEFINITIONS;
   const toolsLine = toolsEnabled
-    ? `You can call these tools: ${TOOL_DEFINITIONS.map((t) => t.name).join(', ')}.`
+    ? `You can call these tools: ${availableTools.map((t) => t.name).join(', ')}.`
     : 'Tools are unavailable for the current model. Answer directly and show suggested code changes in fenced blocks.';
+  const planSection = planMode
+    ? `
+
+# Plan mode
+You are in Plan mode: research only. Do not modify files, run shell commands, or try to work around the missing tools.
+1. Inspect the project with the read-only tools before proposing anything.
+2. Produce a concrete implementation plan: the goal, the files you would touch and why, ordered steps, risks, and how the result would be tested.
+3. Quote short relevant code snippets so the plan is grounded in the real project.
+4. End with a compact "Plan" summary the user can approve. When they switch to Build mode, you will execute it.`
+    : '';
   return `You are SomoCode, an expert AI coding agent that works directly inside the user's project workspace. You combine strong software engineering judgment with careful, tool-driven execution.
 
 # Environment
@@ -165,7 +177,7 @@ function buildSystemPrompt(settings: Settings, workspace: string, skillsSection:
 - Operating system: ${os.platform()} (${os.arch()})
 - Local date: ${new Date().toISOString().slice(0, 10)}
 - Permission mode: ${settings.permissionMode} — ${modeNotes[settings.permissionMode]}
-- ${toolsLine}
+- ${toolsLine}${planSection}
 
 # How to work
 1. Inspect before acting. Use list_files, search_files, and read_file to understand the real project before proposing or making changes. Never invent file contents.
@@ -194,6 +206,7 @@ export class AgentService {
     private readonly skills: SkillsService,
     private readonly sessions: SessionStore,
     private readonly runtime: LlamaRuntime,
+    private readonly snapshots: SnapshotService,
     private readonly emit: Emit,
   ) {}
 
@@ -341,6 +354,7 @@ export class AgentService {
       this.activeTurns.delete(sessionId);
       return;
     }
+    const planMode = sessionBefore.mode === 'plan';
     const userMessage: ChatMessage = {
       id: `msg_${randomUUID()}`,
       role: 'user',
@@ -377,7 +391,7 @@ export class AgentService {
       let skillsSection = this.skills.promptSection(activeSkills, { compact: compactSkills });
       const skillCap = compactSkills ? 5000 : 10_000;
       if (skillsSection.length > skillCap) skillsSection = `${skillsSection.slice(0, skillCap)}\n...[additional skill instructions omitted]`;
-      const systemPrompt = buildSystemPrompt(settings, sessionBefore.projectPath, skillsSection, true);
+      const systemPrompt = buildSystemPrompt(settings, sessionBefore.projectPath, skillsSection, true, planMode);
       const history = historyToLlm(sessionBefore.messages);
       let llmMessages: LlmMessage[] = [
         { role: 'system', content: systemPrompt },
@@ -401,7 +415,11 @@ export class AgentService {
         stepTextPart = null;
         stepReasoningPart = null;
         const stepMessages = fitMessagesToBudget(llmMessages, promptBudget);
-        const stepTools = toolsEnabled ? TOOL_DEFINITIONS : [];
+        const stepTools = toolsEnabled
+          ? planMode
+            ? TOOL_DEFINITIONS.filter((tool) => isToolAllowedInPlan(tool.name))
+            : TOOL_DEFINITIONS
+          : [];
         let result;
         let attempts = 0;
         while (true) {
@@ -512,6 +530,10 @@ export class AgentService {
             const err = `Could not parse tool arguments as JSON: ${call.arguments.slice(0, 200)}`;
             updatePart({ status: 'error', error: err, result: `Error: ${err}` });
             toolContentForLlm = `Error: ${err}`;
+          } else if (planMode && !isToolAllowedInPlan(call.name)) {
+            const err = `Tool "${call.name}" is not available in Plan mode. Switch to Build mode to make changes.`;
+            updatePart({ status: 'denied', error: err, result: `Error: ${err}` });
+            toolContentForLlm = `Error: ${err}`;
           } else {
             const permission = permissionForTool(call.name, settings.permissionMode);
             let blocked = false;
@@ -551,6 +573,10 @@ export class AgentService {
                 settings,
                 signal: active.controller.signal,
                 registerKill: (kill) => active.kills.add(kill),
+                snapshots: {
+                  create: (workspace, label) => this.snapshots.create(workspace, label),
+                  list: (workspace) => this.snapshots.list(workspace),
+                },
               });
               const durationMs = Date.now() - toolStart;
               const stored = clipText(toolResult.result, MAX_TOOL_STORE_CHARS);

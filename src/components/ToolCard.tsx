@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   Check,
   ChevronDown,
   ChevronRight,
   FilePlus2,
   FileText,
   FolderTree,
+  Globe,
   Pencil,
   Search,
   ShieldAlert,
@@ -26,6 +28,9 @@ const TOOL_ICONS: Record<string, typeof FileText> = {
   list_files: FolderTree,
   search_files: Search,
   run_command: Terminal,
+  fetch_url: Globe,
+  save_snapshot: Archive,
+  list_snapshots: Archive,
 };
 
 function clipText(text: string, max: number): string {

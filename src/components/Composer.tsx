@@ -1,11 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronDown, RotateCcw, Sparkles, Square, Wrench } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, Compass, RotateCcw, Sparkles, Square, Wrench } from 'lucide-react';
 import type { Session } from '@shared/types';
 import { useAppStore } from '@/store/useAppStore';
 import { useT } from '@/hooks/useT';
 import { cx } from '@/utils';
 import { ModelPicker } from './ModelPicker';
+import { SnapshotMenu } from './SnapshotMenu';
 import { Popover, Spinner } from './ui';
+
+function ModeChip({ session }: { session: Session }) {
+  const t = useT();
+  const updateSession = useAppStore((s) => s.updateSession);
+  const streaming = useAppStore((s) => s.streaming);
+  const plan = session.mode === 'plan';
+  return (
+    <button
+      type="button"
+      className={cx('composer-chip', 'mode-chip', plan && 'is-plan')}
+      onClick={() => void updateSession(session.id, { mode: plan ? 'build' : 'plan' })}
+      disabled={streaming?.sessionId === session.id}
+      title={plan ? t('chat.modePlanHint') : t('chat.modeBuildHint')}
+    >
+      {plan ? <Compass size={14} /> : <Wrench size={14} />}
+      <span>{plan ? t('chat.modePlan') : t('chat.modeBuild')}</span>
+    </button>
+  );
+}
 
 function SkillsMenu({ session }: { session: Session }) {
   const t = useT();
@@ -179,8 +199,10 @@ export function Composer({ session }: { session: Session }) {
         />
         <div className="composer-bar">
           <div className="composer-bar-left">
+            <ModeChip session={session} />
             <ModelPicker variant="bar" />
             <SkillsMenu session={session} />
+            <SnapshotMenu session={session} disabled={streamingHere} />
           </div>
           <div className="composer-bar-right">
             <span className="composer-hint">

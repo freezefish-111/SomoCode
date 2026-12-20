@@ -238,6 +238,12 @@ export function ChatView() {
             </button>
           </div>
           <div className="chat-topbar-right">
+            {session.mode === 'plan' && (
+              <span className="topbar-badge topbar-badge-plan" title={t('chat.modePlanHint')}>
+                <Compass size={13} />
+                {t('chat.modePlan')}
+              </span>
+            )}
             {session.skills !== null && (
               <span className="topbar-badge" title={t('chat.skillsTitle')}>
                 <Sparkles size={13} />

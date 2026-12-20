@@ -649,6 +649,17 @@ function DataSection({ settings }: { settings: Settings }) {
             </button>
           </div>
         </Row>
+        <Row label={t('settings.snapshotsFolder')} desc={t('settings.snapshotsFolderDesc')}>
+          <div className="path-row">
+            <code className="path-code" title={appInfo?.snapshotsPath}>
+              {appInfo?.snapshotsPath || '—'}
+            </code>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void window.somo.snapshots.openFolder()}>
+              <FolderOpen size={14} />
+              {t('settings.openFolder')}
+            </button>
+          </div>
+        </Row>
         <Row label={t('settings.logsFolder')} desc={t('settings.logsFolderDesc')}>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void window.somo.app.openLogs()}>
             <ScrollText size={14} />

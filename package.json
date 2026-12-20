@@ -19,7 +19,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "icons": "node scripts/generate-icons.mjs",
     "test": "node --test tests/*.test.mjs",
-    "pack:dir": "electron-builder --win dir zip --x64 --config electron-builder.yml --publish never",
+    "pack:dir": "electron-builder --win dir --x64 --config electron-builder.yml --publish never && node scripts/build-zip.mjs",
+    "pack:zip": "node scripts/build-zip.mjs",
     "pack:msi": "node scripts/build-msi.mjs",
     "fetch:runtime": "node scripts/fetch-runtime.mjs",
     "fetch:model": "node scripts/fetch-model.mjs"

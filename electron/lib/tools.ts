@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import type { PermissionMode, Settings } from '../../shared/types';
+import type { PermissionMode, Settings, SnapshotMeta } from '../../shared/types';
 import { summarizeToolCall } from '../../shared/tools-summary';
 
 export { summarizeToolCall };
@@ -16,11 +16,18 @@ export interface ToolDefinition {
   parameters: Record<string, unknown>;
 }
 
+/** Snapshot capabilities injected by the agent service (kept optional so tools stay testable). */
+export interface SnapshotHooks {
+  create(workspace: string, label?: string): Promise<SnapshotMeta>;
+  list(workspace: string): SnapshotMeta[];
+}
+
 export interface ToolContext {
   workspace: string;
   settings: Settings;
   signal: AbortSignal;
   registerKill?: (kill: () => void) => void;
+  snapshots?: SnapshotHooks;
 }
 
 export interface ToolResult {
@@ -112,7 +119,43 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       required: ['command'],
     },
   },
+  {
+    name: 'fetch_url',
+    description:
+      'Fetch a public http(s) URL and return its readable text (HTML is converted to plain text). Use it to read documentation, issues, or raw text files from the web. Long pages are truncated.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Absolute http or https URL to fetch.' },
+        max_chars: { type: 'integer', description: 'Maximum characters of text to return (1000-40000). Default 24000.' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'save_snapshot',
+    description:
+      'Save a checkpoint of the current workspace before risky changes. Snapshots can be compared and restored from the Snapshots menu in the composer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        label: { type: 'string', description: 'Short label for the checkpoint. Defaults to the current date and time.' },
+      },
+    },
+  },
+  {
+    name: 'list_snapshots',
+    description: 'List workspace checkpoints (snapshots) saved for the current workspace, newest first.',
+    parameters: { type: 'object', properties: {} },
+  },
 ];
+
+/** Tools that stay available in Plan mode, where the agent researches without changing anything. */
+export const PLAN_TOOL_NAMES: ReadonlySet<string> = new Set(['read_file', 'list_files', 'search_files', 'fetch_url']);
+
+export function isToolAllowedInPlan(name: string): boolean {
+  return PLAN_TOOL_NAMES.has(name);
+}
 
 export function toolCategory(name: string): ToolCategory {
   if (name === 'write_file' || name === 'edit_file') return 'write';
@@ -485,6 +528,157 @@ async function runCommandTool(args: Record<string, unknown>, ctx: ToolContext): 
   });
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+  rsquo: '’',
+  lsquo: '‘',
+  rdquo: '”',
+  ldquo: '“',
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, code: string) => {
+    if (code.startsWith('#')) {
+      const num = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      if (Number.isFinite(num) && num > 0 && num <= 0x10ffff) {
+        try {
+          return String.fromCodePoint(num);
+        } catch {
+          return whole;
+        }
+      }
+      return whole;
+    }
+    return NAMED_ENTITIES[code.toLowerCase()] ?? whole;
+  });
+}
+
+/** Converts an HTML document to readable plain text plus its title. */
+export function htmlToText(html: string): { title: string; text: string } {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
+  let body = html.replace(/<!--[\s\S]*?-->/g, ' ');
+  body = body.replace(/<(script|style|noscript|template|svg|head)\b[\s\S]*?<\/\1>/gi, ' ');
+  body = body.replace(/<br\s*\/?>/gi, '\n');
+  body = body.replace(/<li\b[^>]*>/gi, '\n- ');
+  body = body.replace(/<\/(p|div|section|article|header|footer|li|tr|h[1-6]|pre|blockquote|table|ul|ol|nav|main|dd|dt)>/gi, '\n');
+  body = body.replace(/<[^>]+>/g, ' ');
+  body = decodeEntities(body);
+  body = body
+    .replace(/[ \t\f\v]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { title, text: body };
+}
+
+async function fetchUrlTool(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
+  const raw = typeof args.url === 'string' ? args.url.trim() : '';
+  if (!raw) throw new Error('url is required.');
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`Not a valid URL: ${raw}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https URLs can be fetched.');
+  if (url.username || url.password) throw new Error('URLs with embedded credentials are not allowed.');
+
+  const requested = Number(args.max_chars);
+  const maxChars = Number.isFinite(requested) && requested > 0 ? Math.min(40000, Math.max(1000, Math.round(requested))) : 24000;
+  const timeout = AbortSignal.timeout(20000);
+  const signal = typeof AbortSignal.any === 'function' ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; SomoCode/1.0; +https://github.com/freezefish-111/SomoCode)',
+        Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (ctx.signal.aborted) throw new Error('Request cancelled.');
+    if (/timeout|abort/i.test(msg)) throw new Error('The request timed out after 20 seconds.');
+    throw new Error(`Could not reach ${url.host}: ${msg}`);
+  }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  const limit = 2 * 1024 * 1024;
+  try {
+    if (res.body) {
+      const reader = res.body.getReader();
+      while (received < limit) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.length;
+        }
+      }
+      await reader.cancel().catch(() => undefined);
+    }
+  } catch {
+    if (chunks.length === 0) throw new Error('The response could not be read.');
+  }
+  const rawText = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8').slice(0, limit);
+  const isHtml = contentType.includes('html') || /^\s*<!doctype html|^\s*<html/i.test(rawText);
+  let text = rawText;
+  let title = '';
+  if (isHtml) {
+    const parsed = htmlToText(rawText);
+    text = parsed.text;
+    title = parsed.title;
+  }
+  text = text.replace(/\n{4,}/g, '\n\n\n').trim();
+  const clipped = text.length > maxChars ? `${text.slice(0, maxChars)}\n...[truncated ${text.length - maxChars} chars]` : text;
+
+  const header = [
+    `Fetched ${res.url || url.href}`,
+    `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}${contentType ? ` · ${contentType.split(';')[0]}` : ''} · ${received.toLocaleString('en-US')} bytes received`,
+    title ? `Title: ${title}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  if (!res.ok) return { ok: false, result: `${header}\n\n${clipped || '(empty body)'}` };
+  return { ok: true, result: `${header}\n\n${clipped || '(empty body)'}` };
+}
+
+async function saveSnapshotTool(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
+  if (!ctx.snapshots) throw new Error('Snapshots are not available in this context.');
+  const label = typeof args.label === 'string' && args.label.trim() ? args.label.trim() : undefined;
+  const meta = await ctx.snapshots.create(ctx.workspace, label);
+  return {
+    ok: true,
+    result: `Saved snapshot "${meta.label}" (${meta.id}): ${meta.totalFiles} file(s), ${meta.totalBytes.toLocaleString('en-US')} bytes. Restore it from the Snapshots menu in the composer.`,
+  };
+}
+
+function listSnapshotsTool(ctx: ToolContext): ToolResult {
+  if (!ctx.snapshots) throw new Error('Snapshots are not available in this context.');
+  const items = ctx.snapshots.list(ctx.workspace);
+  if (items.length === 0) return { ok: true, result: 'No snapshots saved for this workspace yet.' };
+  const lines = items.map((s) => `${s.id} · ${s.label} · ${s.totalFiles} files · ${s.totalBytes.toLocaleString('en-US')} bytes`);
+  return { ok: true, result: `${items.length} snapshot(s), newest first:\n${lines.join('\n')}` };
+}
+
 export async function executeTool(name: string, rawArgs: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
   const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
   if (ctx.signal.aborted) return { ok: false, result: 'Cancelled before execution.' };
@@ -502,6 +696,12 @@ export async function executeTool(name: string, rawArgs: Record<string, unknown>
         return await searchFilesTool(args, ctx);
       case 'run_command':
         return await runCommandTool(args, ctx);
+      case 'fetch_url':
+        return await fetchUrlTool(args, ctx);
+      case 'save_snapshot':
+        return await saveSnapshotTool(args, ctx);
+      case 'list_snapshots':
+        return listSnapshotsTool(ctx);
       default:
         return { ok: false, result: `Unknown tool: ${name}` };
     }

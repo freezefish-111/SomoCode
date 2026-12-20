@@ -73,6 +73,10 @@ export function projectsFile(): string {
   return path.join(userDataDir(), 'projects.json');
 }
 
+export function snapshotsDir(): string {
+  return ensureDir(path.join(userDataDir(), 'snapshots'));
+}
+
 export function defaultWorkspaceDir(): string {
   return ensureDir(path.join(app.getPath('documents'), 'SomoCode Projects'));
 }
