@@ -1,0 +1,48 @@
+{
+  "name": "somocode",
+  "productName": "SomoCode",
+  "version": "1.0.0",
+  "description": "SomoCode — a warm, local-first AI coding workspace with bundled SomaCoder-4B, Ollama & GGUF discovery, custom skills, and six languages.",
+  "author": {
+    "name": "SomoCode Contributors",
+    "email": "somocode@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev:renderer": "vite",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "icons": "node scripts/generate-icons.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "pack:dir": "electron-builder --win dir zip --x64 --config electron-builder.yml --publish never",
+    "pack:msi": "node scripts/build-msi.mjs",
+    "fetch:runtime": "node scripts/fetch-runtime.mjs",
+    "fetch:model": "node scripts/fetch-model.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "highlight.js": "^11.13.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
+    "sharp": "^0.35.6",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "zustand": "^5.1.0"
+  }
+}

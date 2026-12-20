@@ -1,0 +1,65 @@
+# MSI installer build: assisted Windows Installer package.
+# Ships SomaCoder-4B UD-IQ2_M (1.76 GB) instead of Q4_K_M so the single-file MSI
+# stays under the Windows Installer 2 GB package limit. Same app, prompt, skills and runtime.
+appId: com.somocode.desktop
+productName: SomoCode
+copyright: Copyright © 2026 SomoCode Contributors
+
+# Staged so the MSI variant never overwrites release/win-unpacked (portable, Q4_K_M).
+# scripts/build-msi.mjs moves the finished .msi into release/ afterwards.
+directories:
+  output: release/msi-build
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - "!**/*.map"
+
+asar: true
+compression: normal
+
+electronLanguages:
+  - en-US
+  - zh-CN
+  - zh-TW
+  - ja
+  - ko
+  - de
+
+extraResources:
+  - from: resources/models
+    to: models
+    filter:
+      - "**/*"
+      - "!**/*Q4_K_M.gguf"
+  - from: resources/runtime
+    to: runtime
+    filter:
+      - "**/*"
+  - from: resources/skills
+    to: skills
+    filter:
+      - "**/*"
+  - from: resources/icon.png
+    to: icon.png
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+
+win:
+  icon: build/icon.ico
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+  target:
+    - msi
+
+msi:
+  oneClick: false
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SomoCode
+  warningsAsErrors: false

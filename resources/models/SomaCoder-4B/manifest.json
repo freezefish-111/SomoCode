@@ -1,0 +1,69 @@
+{
+  "id": "SomaCoder-4B",
+  "displayName": "SomaCoder-4B",
+  "version": "1.0.0",
+  "bundledFile": "SomaCoder-4B-Q4_K_M.gguf",
+  "format": "GGUF",
+  "ggufVersion": 3,
+  "architecture": "qwen35",
+  "architectureLabel": "Qwen3.5 (hybrid)",
+  "parameters": "4B",
+  "quantization": "Q4_K_M",
+  "quantizedBy": "Unsloth",
+  "sizeBytes": 2740937888,
+  "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+  "nativeContextLength": 262144,
+  "defaultContextLength": 8192,
+  "license": "Apache-2.0",
+  "licenseFile": "LICENSE",
+  "thirdPartyNotice": "NOTICE.md",
+  "provenance": {
+    "trainedFromScratch": false,
+    "isRepackagedBaseModel": true,
+    "baseModel": {
+      "name": "Qwen3.5-4B",
+      "organization": "Qwen",
+      "repo": "https://huggingface.co/Qwen/Qwen3.5-4B",
+      "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "license": "Apache-2.0"
+    },
+    "ggufSource": {
+      "repo": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "quantizedBy": "Unsloth"
+    },
+    "somoCodeAdditions": [
+      "Renamed GGUF weights file",
+      "Modelfile with a coding-agent system prompt",
+      "Application-level agent system prompt, tools, skills, and local runtime defaults"
+    ],
+    "weightFineTuning": false,
+    "note": "SomoCoder-4B is a repackaged distribution of Qwen3.5-4B with SomoCode prompt configuration. The weights were not trained or fine-tuned by SomoCode."
+  },
+  "variants": {
+    "portable": {
+      "file": "SomaCoder-4B-Q4_K_M.gguf",
+      "quantization": "Q4_K_M",
+      "sizeBytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "usedBy": "Unpacked/normal and portable builds"
+    },
+    "msi": {
+      "file": "SomaCoder-4B-UD-IQ2_M.gguf",
+      "sourceFile": "Qwen3.5-4B-UD-IQ2_M.gguf",
+      "quantization": "UD-IQ2_M",
+      "quantizedBy": "Unsloth",
+      "sizeBytes": 1759997088,
+      "sha256": "cb4c45ca42c0d7777667e94e3963f8e59e939b3665098328ce601feb5be129c1",
+      "usedBy": "MSI installer (kept under the Windows Installer 2 GB package limit)"
+    }
+  },
+  "upstreamFiles": [
+    "LICENSE",
+    "LICENSE-Qwen3.5-4B.txt",
+    "UPSTREAM_Qwen3.5-4B_README.md",
+    "UPSTREAM_Qwen3.5-4B_config.json",
+    "UPSTREAM_Unsloth_GGUF_README.md"
+  ]
+}
