@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { app } from 'electron';
 import type { ModelInfo, OllamaStatus, ScanProgress, Settings } from '../../shared/types';
-import { BUNDLED_MODEL_ID, refApi, refGguf, refOllama, parseModelRef } from '../../shared/defaults';
+import { BUNDLED_MODEL_ID, refApi, refGguf, refOllama, refWeb, parseModelRef } from '../../shared/defaults';
 import { bundledModelPath, resourcesRoot, userDataDir } from './paths';
 import { readGgufMetadata, quantFromFilename, paramsFromFilename } from './gguf';
 import type { ProviderStore, SettingsStore } from './settings';
@@ -156,6 +156,21 @@ export class ModelsService {
     return result;
   }
 
+  private webModels(): ModelInfo[] {
+    if (!this.settings.get().webBridgeEnabled) return [];
+    return [
+      {
+        id: refWeb(),
+        source: 'web',
+        name: 'DeepSeek Web',
+        providerName: 'Web Chat Bridge',
+        providerModel: 'deepseek',
+        description: 'EAgent-style web chat bridge: drives the DeepSeek web chat in a dedicated browser window through CDP.',
+        tags: ['web', 'deepseek', 'bridge', 'eagent'],
+      },
+    ];
+  }
+
   private ggufModels(): ModelInfo[] {
     return Array.from(this.gguf.values())
       .map((e) => e.model)
@@ -164,7 +179,7 @@ export class ModelsService {
 
   list(): ModelInfo[] {
     const bundled = this.bundledModel();
-    return [...(bundled ? [bundled] : []), ...this.ollamaModels, ...this.ggufModels(), ...this.apiModels()];
+    return [...(bundled ? [bundled] : []), ...this.webModels(), ...this.ollamaModels, ...this.ggufModels(), ...this.apiModels()];
   }
 
   getOllamaStatus(): OllamaStatus {
@@ -200,6 +215,9 @@ export class ModelsService {
         providerModel: parsed.model,
         hasKey: this.providers.hasKey(parsed.providerId),
       };
+    }
+    if (parsed.source === 'web') {
+      return { id: refWeb(parsed.id), source: 'web', name: 'DeepSeek Web', providerName: 'Web Chat Bridge', providerModel: parsed.id };
     }
     return null;
   }

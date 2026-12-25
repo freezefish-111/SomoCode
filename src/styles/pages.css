@@ -1304,6 +1304,43 @@
   color: var(--accent);
 }
 
+/* Cloud API & web bridge settings */
+.backend-intro {
+  padding: 14px 0 4px;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.backend-input {
+  width: 100%;
+  max-width: none;
+}
+.setting-row.is-stack .text-setting {
+  width: 100%;
+  justify-content: flex-start;
+}
+.setting-row.is-stack .text-setting .input {
+  flex: 1;
+  width: auto;
+  min-width: 220px;
+}
+.web-status-row,
+.web-actions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.web-status-row .path-code {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setting-row.is-stack .inline-warning {
+  margin-top: 0;
+}
+
 .lang-select-wrap {
   position: relative;
   display: inline-flex;

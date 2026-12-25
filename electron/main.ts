@@ -18,6 +18,7 @@ import { SkillsService } from './lib/skills';
 import { SessionStore } from './lib/sessions';
 import { AgentService } from './lib/agent';
 import { SnapshotService } from './lib/snapshots';
+import { WebBridgeService } from './lib/webbridge';
 import { fetchProviderModels, testProviderConnection } from './lib/llm';
 import {
   bundledModelPath,
@@ -48,6 +49,7 @@ let runtime: LlamaRuntime;
 let skills: SkillsService;
 let sessions: SessionStore;
 let snapshots: SnapshotService;
+let webBridge: WebBridgeService;
 let agent: AgentService;
 
 const gotLock = app.requestSingleInstanceLock();
@@ -270,6 +272,19 @@ function registerIpc(): void {
     ) {
       sendToWindows('runtime:status', runtime.getStatus());
     }
+    if (prev.webBridgeEnabled !== next.webBridgeEnabled) models.emitChanged();
+    if (
+      prev.webBridgeEnabled !== next.webBridgeEnabled ||
+      prev.webBridgeUrl !== next.webBridgeUrl ||
+      prev.webBridgePort !== next.webBridgePort ||
+      prev.webBridgeBrowserPath !== next.webBridgeBrowserPath ||
+      prev.webBridgeProfileDir !== next.webBridgeProfileDir
+    ) {
+      void webBridge
+        .status()
+        .then((status) => sendToWindows('webBridge:status', status))
+        .catch(() => undefined);
+    }
     return next;
   });
 
@@ -282,7 +297,12 @@ function registerIpc(): void {
       ggufDirs: [],
     });
     models.restartOllamaTimer();
+    models.emitChanged();
     sendToWindows('runtime:status', runtime.getStatus());
+    void webBridge
+      .status()
+      .then((status) => sendToWindows('webBridge:status', status))
+      .catch(() => undefined);
     return next;
   });
 
@@ -484,6 +504,12 @@ function registerIpc(): void {
     return sessions.listProjects();
   });
 
+  // ── Web chat bridge (EAgent-style browser automation) ───────────────────────
+  ipcMain.handle('webBridge:status', () => webBridge.status());
+  ipcMain.handle('webBridge:open', () => webBridge.openChat());
+  ipcMain.handle('webBridge:test', () => webBridge.test());
+  ipcMain.handle('webBridge:stop', () => webBridge.stop());
+
   // ── Chat / agent ────────────────────────────────────────────────────────────
   ipcMain.handle('chat:send', (_e, msg) => agent.send(msg));
   ipcMain.handle('chat:abort', (_e, sessionId: string) => agent.abort(sessionId));
@@ -511,7 +537,8 @@ app.whenReady().then(() => {
   skills = new SkillsService();
   sessions = new SessionStore();
   snapshots = new SnapshotService();
-  agent = new AgentService(settingsStore, providers, models, skills, sessions, runtime, snapshots, (channel, data) => sendToWindows(channel, data));
+  webBridge = new WebBridgeService(settingsStore, (status) => sendToWindows('webBridge:status', status));
+  agent = new AgentService(settingsStore, providers, models, skills, sessions, runtime, snapshots, webBridge, (channel, data) => sendToWindows(channel, data));
 
   ensureDir(defaultWorkspaceDir());
   registerIpc();
@@ -538,6 +565,7 @@ app.on('before-quit', () => {
     agent?.shutdown();
     models?.stop();
     runtime?.forceKillSync();
+    webBridge?.shutdownSync();
   } catch (err) {
     console.error('[app] cleanup error', err);
   }

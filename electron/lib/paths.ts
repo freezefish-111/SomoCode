@@ -77,6 +77,11 @@ export function snapshotsDir(): string {
   return ensureDir(path.join(userDataDir(), 'snapshots'));
 }
 
+export function webBridgeProfileDir(custom?: string): string {
+  const trimmed = (custom || '').trim();
+  return trimmed ? path.resolve(trimmed) : path.join(userDataDir(), 'web-bridge-profile');
+}
+
 export function defaultWorkspaceDir(): string {
   return ensureDir(path.join(app.getPath('documents'), 'SomoCode Projects'));
 }

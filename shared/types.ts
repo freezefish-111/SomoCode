@@ -31,6 +31,14 @@ export interface Settings {
   gpuLayers: number;
   threads: number;
   ollamaUrl: string;
+  /** EAgent-style web chat bridge: drives a logged-in consumer web chat in a dedicated browser via CDP. */
+  webBridgeEnabled: boolean;
+  webBridgeUrl: string;
+  webBridgeBrowserPath: string;
+  webBridgePort: number;
+  webBridgeProfileDir: string;
+  webBridgeTimeoutSec: number;
+  webBridgeSendDelayMs: number;
   scanOnStartup: boolean;
   ollamaAutoRefreshSec: number;
   deepScanOnStartup: boolean;
@@ -62,9 +70,27 @@ export interface ProviderConfig {
   hasKey?: boolean;
 }
 
+export interface WebBridgeStatus {
+  enabled: boolean;
+  running: boolean;
+  ready: boolean;
+  browserPath?: string;
+  port: number;
+  profileDir: string;
+  url: string;
+  pageUrl?: string;
+  error?: string;
+}
+
+export interface WebBridgeTestResult {
+  ok: boolean;
+  message: string;
+  status: WebBridgeStatus;
+}
+
 export interface ModelInfo {
   id: string;
-  source: 'bundled' | 'ollama' | 'gguf' | 'api';
+  source: 'bundled' | 'ollama' | 'gguf' | 'api' | 'web';
   name: string;
   providerId?: string;
   providerName?: string;
@@ -378,6 +404,12 @@ export interface SomoApi {
     projects(): Promise<ProjectInfo[]>;
     addProject(projectPath: string): Promise<ProjectInfo[]>;
     removeProject(projectPath: string): Promise<ProjectInfo[]>;
+  };
+  webBridge: {
+    status(): Promise<WebBridgeStatus>;
+    openChat(): Promise<WebBridgeStatus>;
+    test(): Promise<WebBridgeTestResult>;
+    stop(): Promise<WebBridgeStatus>;
   };
   chat: ChatApi;
   window: {

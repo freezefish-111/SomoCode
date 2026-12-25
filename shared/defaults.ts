@@ -49,6 +49,13 @@ export const DEFAULT_SETTINGS: Settings = {
   gpuLayers: 0,
   threads: 0,
   ollamaUrl: 'http://127.0.0.1:11434',
+  webBridgeEnabled: false,
+  webBridgeUrl: 'https://chat.deepseek.com',
+  webBridgeBrowserPath: '',
+  webBridgePort: 47391,
+  webBridgeProfileDir: '',
+  webBridgeTimeoutSec: 240,
+  webBridgeSendDelayMs: 800,
   scanOnStartup: true,
   ollamaAutoRefreshSec: 30,
   deepScanOnStartup: true,
@@ -180,11 +187,22 @@ export function refApi(providerId: string, model: string): string {
   return `api:${providerId}:${model}`;
 }
 
+export const WEB_MODEL_ID = 'deepseek';
+
+export function refWeb(id = WEB_MODEL_ID): string {
+  return `web:${id}`;
+}
+
+/** Provider id used by the "My Cloud API" card in Settings. */
+export const MY_CLOUD_PROVIDER_ID = 'my-cloud-api';
+export const MY_CLOUD_PROVIDER_NAME = 'My Cloud API';
+
 export type ParsedModelRef =
   | { source: 'bundled' }
   | { source: 'ollama'; name: string }
   | { source: 'gguf'; path: string }
   | { source: 'api'; providerId: string; model: string }
+  | { source: 'web'; id: string }
   | { source: 'invalid' };
 
 export function parseModelRef(ref: string): ParsedModelRef {
@@ -203,6 +221,10 @@ export function parseModelRef(ref: string): ParsedModelRef {
     const idx = rest.indexOf(':');
     if (idx <= 0) return { source: 'invalid' };
     return { source: 'api', providerId: rest.slice(0, idx), model: rest.slice(idx + 1) };
+  }
+  if (ref.startsWith('web:')) {
+    const id = ref.slice(4);
+    return id ? { source: 'web', id } : { source: 'invalid' };
   }
   return { source: 'invalid' };
 }

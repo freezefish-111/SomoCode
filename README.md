@@ -8,7 +8,8 @@ Built with Electron, React and TypeScript, SomoCode ships with a bundled coding-
 ## Highlights
 
 - **Local-first & private by default** — the bundled **SomaCoder-4B** model and a pruned `llama.cpp` CPU runtime are included; no account, API key, or internet connection is needed for local chats. There is no SomoCode cloud backend and no telemetry.
-- **Bring your own models** — OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, xAI and Mistral presets, plus unlimited custom OpenAI-compatible or Anthropic-compatible providers. Add your own API keys, test the connection, and fetch the model list.
+- **Bring your own models** — OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, xAI and Mistral presets, plus unlimited custom OpenAI-compatible or Anthropic-compatible providers. Add your own API keys, test the connection, and fetch the model list. A dedicated **My Cloud API** card in **Settings → Cloud & Web** points SomoCode at your own endpoint in one place.
+- **Web chat bridge (opt-in, EAgent-style)** — drive a logged-in web chat (default DeepSeek) in a dedicated Edge/Chrome window through the Chrome DevTools Protocol and use it as a model, including the full tool/approval loop. Disabled by default and gated behind a risk notice; see [Web chat bridge](#web-chat-bridge-opt-in) below.
 - **Ollama & GGUF discovery** — auto-discovers locally installed Ollama models (configurable URL and refresh interval) and scans folders (including deep scans) for `.gguf` files, reading each file's real architecture, parameter count, quantization, and context length from GGUF metadata. GGUF models run on the bundled `llama-server` runtime.
 - **A real workspace agent** — streaming chat with visible reasoning, tool calling with Markdown diffs, and approval prompts:
   - `read_file`, `write_file`, `edit_file`, `list_files`, `search_files`, `run_command`, `fetch_url`, `save_snapshot`, `list_snapshots`
@@ -90,7 +91,7 @@ npm run pack:msi   # installer: release/SomoCode-Setup-1.0.0-x64.msi (UD-IQ2_M)
 
 ### Models page
 
-- One list for **Bundled**, **GGUF**, **Ollama**, and **API** models, with capability badges, metadata, and quick-start actions.
+- One list for **Bundled**, **GGUF**, **Ollama**, **API**, and (when enabled) **Web chat** models, with capability badges, metadata, and quick-start actions.
 - Start/stop the local `llama-server` runtime, watch its status and errors, and see the active port and model.
 - Add GGUF folders, trigger scans/deep scans, and refresh Ollama discovery.
 - **API providers tab:** manage built-in and custom providers — display name, OpenAI-compatible or Anthropic-compatible protocol, base URL, API key, model list, test connection, fetch available models, and enable/disable.
@@ -106,8 +107,31 @@ npm run pack:msi   # installer: release/SomoCode-Setup-1.0.0-x64.msi (UD-IQ2_M)
 - **General:** language, send shortcut, auto-title, update checks.
 - **Appearance:** theme (dark / light / system), accent colour, font scale, compact mode, reasoning visibility, live preview.
 - **Models & runtime:** default model, Ollama URL and refresh interval, startup/deep scan toggles, GGUF scan depth, custom runtime path, context size (default 8192), max reply tokens, temperature, top-p, reasoning effort, CPU threads, GPU layers, keep-loaded minutes.
+- **Cloud & Web:** one-click **My Cloud API** endpoint setup (OpenAI/Anthropic format, Base URL, key, model IDs, Save & test) and the opt-in **web chat bridge** (URL, browser path, debug port, profile folder, reply timeout, send delay, live status, open chat window / check sign-in / stop browser).
 - **Permissions:** default permission mode (Ask / Auto-edit / Full-auto / Read-only), workspace-boundary override, max agent steps, command timeout.
 - **Data & about:** open data / skills / snapshots / logs folders, export or clear sessions, reset settings, version and GitHub links, check for updates.
+
+### My Cloud API
+
+**Settings → Cloud & Web → My Cloud API** stores a provider with id `my-cloud-api` (name `My Cloud API`) using the same encrypted vault and connection tester as **Models → API Providers**:
+
+1. Pick **OpenAI-compatible** or **Anthropic-compatible**.
+2. Enter the Base URL, for example `https://api.deepseek.com/v1` or your relay/proxy endpoint.
+3. Optionally paste an API key (encrypted with Windows DPAPI; leave blank to keep the saved key; remove it any time).
+4. List model IDs separated by commas, for example `deepseek-chat, deepseek-reasoner`.
+5. Click **Save cloud API** or **Save & test connection**. The models appear in the model picker as `api:my-cloud-api:<model>` and can also be managed or disabled under **Models → API Providers**.
+
+### Web chat bridge (opt-in)
+
+Inspired by the [EAgent](https://github.com/YaoGaoChaoLe/EAgent) project's idea of using a web chat page as a coding backend. SomoCode's implementation is original code written from scratch against the public Chrome DevTools Protocol (CDP); no EAgent (GPL-3.0) source code is copied or linked.
+
+- **Disabled by default.** Enabling it the first time requires confirming a risk notice (remembered locally as `somo.webBridgeAck`).
+- **How it works:** SomoCode launches a separate Edge/Chrome window with a dedicated profile folder (`%APPDATA%\SomoCode\web-bridge-profile\` by default) and a local debugging port (default `47391`), navigates to the configured chat URL (default `https://chat.deepseek.com`), sends the prompt through the page's input box, and reads the streamed reply from the DOM. It reuses the same agent loop, tool approval cards, Plan/Build modes, and workspace tools; tools are requested through a plain-text `somo-tool` JSON block in the prompt, so tool calling is less reliable than a native API.
+- **Sign-in:** click **Open chat window**, sign in once in that window, then click **Check sign-in**. The profile persists between launches, so later sessions are usually already signed in.
+- **Controls:** web chat URL, browser executable (auto-detects Edge/Chrome if empty), debug port, profile folder, reply timeout (30–1800 s), and send delay (0–10000 ms, default 800 ms to reduce request rate).
+- **Model entry:** once enabled, **DeepSeek Web** (`web:deepseek`) appears in the model picker and Models page.
+
+> **Risk & terms-of-service warning:** automating a consumer web chat may violate that service's terms of service, and your account could be rate-limited, suspended, or banned. The bridge is intended only for use with your own account and at your own risk. SomoCode is not affiliated with or endorsed by DeepSeek or EAgent. Do not remove the send delay or use the bridge for high-volume automated traffic.
 
 ### Languages
 
@@ -130,7 +154,8 @@ electron/
   lib/
     agent.ts              Agent loop, approvals, context budgeting
     llm.ts                Streaming clients (OpenAI-compatible + Anthropic)
-    models.ts             Unified model registry (bundled/GGUF/Ollama/API)
+    models.ts             Unified model registry (bundled/GGUF/Ollama/API/Web)
+    webbridge.ts          Opt-in CDP web chat bridge (browser lifecycle, send/receive, tool-block parser)
     gguf.ts               GGUF header/metadata parser
     ollama.ts             Ollama discovery
     runtime.ts            llama-server lifecycle
@@ -157,21 +182,22 @@ tests/                    Node test runner suites
 
 ## Data locations & privacy
 
-- App data: `%APPDATA%\SomoCode\` — `settings.json`, `providers.json`, `secrets.json`, `sessions.json`, `projects.json`, `skills\`, `snapshots\`, `logs\`, window state.
+- App data: `%APPDATA%\SomoCode\` — `settings.json`, `providers.json`, `secrets.json`, `sessions.json`, `projects.json`, `skills\`, `snapshots\`, `logs\`, `web-bridge-profile\` (optional, only when the web chat bridge is enabled), window state.
 - API keys are encrypted at rest with Electron `safeStorage` (Windows DPAPI) and never logged; IPC only exposes whether a key exists.
 - Chat requests go directly from your machine to the provider or local runtime you chose. There is no SomoCode backend.
+- The web chat bridge (when enabled) runs a local browser window you control; conversations with the web chat service go directly between that browser and the service, and the reply text is read locally via CDP. No credentials are read or stored by SomoCode itself.
 - The update checker only calls `https://api.github.com/repos/freezefish-111/SomoCode/releases/latest` (and can be disabled in Settings).
 
 ## Verification
 
 ```powershell
 npm run typecheck   # renderer + electron TypeScript projects
-npm test            # 21 tests: GGUF parsing, skills, tools/permissions, snapshots/diffs, context budgeting
+npm test            # 29 tests: GGUF parsing, skills, tools/permissions, snapshots/diffs, context budgeting, web bridge protocol
 ```
 
 ## Acknowledgements
 
-SomoCode's interfaces and workflows were designed independently, but a few agent-workbench ideas were inspired by other open-source projects. In particular, Plan/Build modes, workspace checkpoints with diff review, and web page reading follow concepts seen in the [EAgent](https://github.com/YaoGaoChaoLe/EAgent) project (GPL-3.0). SomoCode's implementations are original code and share no source with it.
+SomoCode's interfaces and workflows were designed independently, but a few agent-workbench ideas were inspired by other open-source projects. In particular, Plan/Build modes, workspace checkpoints with diff review, web page reading, and the opt-in web chat bridge follow concepts seen in the [EAgent](https://github.com/YaoGaoChaoLe/EAgent) project (GPL-3.0). EAgent is an EasyLanguage (`.e`/`.ec`) desktop application; SomoCode's implementations are original TypeScript code and share no source with it. DeepSeek, EAgent, and all other product names are trademarks of their respective owners; SomoCode is not affiliated with or endorsed by them.
 
 ## License
 

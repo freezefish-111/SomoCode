@@ -10,6 +10,7 @@ import {
   EyeOff,
   FolderOpen,
   FolderPlus,
+  Globe,
   HardDrive,
   KeyRound,
   MessageSquare,
@@ -67,6 +68,8 @@ function LocalModels() {
   const bundled = models.find((m) => m.source === 'bundled') || null;
   const ggufs = useMemo(() => models.filter((m) => m.source === 'gguf'), [models]);
   const ollamaModels = useMemo(() => models.filter((m) => m.source === 'ollama'), [models]);
+  const webModels = useMemo(() => models.filter((m) => m.source === 'web'), [models]);
+  const setSettingsSection = useAppStore((s) => s.setSettingsSection);
 
   const runtimeRunningHere = (id: string) => runtime.status === 'running' && runtime.modelId === id;
   const runtimeStartingHere = (id: string) => (runtime.status === 'starting' && runtime.modelId === id) || loadingId === id;
@@ -304,6 +307,54 @@ function LocalModels() {
           </div>
         )}
       </section>
+
+      {/* Web chat bridge models */}
+      {webModels.length > 0 && (
+        <section className="panel">
+          <div className="panel-head">
+            <div className="panel-head-left">
+              <span className="panel-icon panel-icon-teal">
+                <Globe size={18} />
+              </span>
+              <div>
+                <div className="panel-title-row">
+                  <h3 className="panel-title">{t('settings.webTitle')}</h3>
+                </div>
+                <p className="panel-desc">{t('settings.webIntro')}</p>
+              </div>
+            </div>
+            <div className="panel-head-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setSettingsSection('backends');
+                  setView('settings');
+                }}
+              >
+                {t('nav.settings')}
+              </button>
+            </div>
+          </div>
+          <div className="model-list">
+            {webModels.map((m) => (
+              <div key={m.id} className="model-row">
+                <span className="model-row-icon src-web">
+                  <Globe size={16} />
+                </span>
+                <div className="model-row-text">
+                  <div className="model-row-name">{m.name}</div>
+                  <div className="model-row-meta">{[m.providerName, m.contextLength ? `${m.contextLength} ctx` : ''].filter(Boolean).join(' · ') || 'Web chat'}</div>
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void chatWith(m)}>
+                  <MessageSquare size={14} />
+                  {t('models.chat')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* GGUF files */}
       <section className="panel">
@@ -1003,7 +1054,7 @@ export function ModelsPage() {
     void useAppStore.getState().refreshProviders();
   }, []);
 
-  const localCount = models.filter((m) => m.source !== 'api').length;
+  const localCount = models.filter((m) => m.source === 'bundled' || m.source === 'gguf' || m.source === 'ollama').length;
   const apiCount = providers.filter((p) => p.enabled).length;
 
   return (

@@ -1,15 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
   Cpu,
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderOpen,
   Info,
+  KeyRound,
   Languages,
   Lock,
+  MessageSquare,
   Monitor,
   Moon,
   Palette,
@@ -19,15 +24,26 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Square,
   Sun,
   Trash2,
+  Zap,
 } from 'lucide-react';
-import type { AccentColor, Locale, PermissionMode, ReasoningEffort, Settings, ThemeMode } from '@shared/types';
-import { LOCALES } from '@shared/defaults';
+import type {
+  AccentColor,
+  Locale,
+  PermissionMode,
+  ProviderConfig,
+  ReasoningEffort,
+  Settings,
+  ThemeMode,
+  WebBridgeStatus,
+} from '@shared/types';
+import { LOCALES, MY_CLOUD_PROVIDER_ID, MY_CLOUD_PROVIDER_NAME } from '@shared/defaults';
 import { useAppStore, type SettingsSection } from '@/store/useAppStore';
 import { useT } from '@/hooks/useT';
 import { cx } from '@/utils';
-import { ConfirmDialog, Segmented, Spinner, Switch } from '@/components/ui';
+import { ConfirmDialog, Segmented, Spinner, Switch, Tag } from '@/components/ui';
 import { LogoMark } from '@/components/Logo';
 import type { TranslationKey } from '@/i18n';
 
@@ -46,6 +62,7 @@ const NAV_ITEMS: { id: SettingsSection; key: TranslationKey; icon: typeof Settin
   { id: 'general', key: 'settings.navGeneral', icon: Settings2 },
   { id: 'appearance', key: 'settings.navAppearance', icon: Palette },
   { id: 'models', key: 'settings.navModels', icon: Cpu },
+  { id: 'backends', key: 'settings.navBackends', icon: Cloud },
   { id: 'permissions', key: 'settings.navPermissions', icon: ShieldCheck },
   { id: 'data', key: 'settings.navData', icon: Database },
 ];
@@ -516,6 +533,519 @@ function ModelsSection({ settings }: { settings: Settings }) {
   );
 }
 
+function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/* ────────────────────────────── Cloud API & web bridge ────────────────────────────── */
+
+function CloudApiCard() {
+  const t = useT();
+  const providers = useAppStore((s) => s.providers);
+  const refreshProviders = useAppStore((s) => s.refreshProviders);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const provider = providers.find((p) => p.id === MY_CLOUD_PROVIDER_ID) || null;
+
+  const [kind, setKind] = useState<ProviderConfig['kind']>(provider?.kind || 'openai');
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl || '');
+  const [modelsText, setModelsText] = useState((provider?.models || []).join(', '));
+  const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [hasKey, setHasKey] = useState(!!provider?.hasKey);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; latencyMs?: number } | null>(null);
+
+  const modelsKey = provider ? provider.models.join(',') : '';
+  useEffect(() => {
+    if (!provider) return;
+    setKind(provider.kind);
+    setBaseUrl(provider.baseUrl);
+    setModelsText(provider.models.join(', '));
+    setHasKey(!!provider.hasKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider?.id, provider?.kind, provider?.baseUrl, modelsKey, provider?.hasKey]);
+
+  const parseModels = () =>
+    Array.from(
+      new Set(
+        modelsText
+          .split(/[,\n]/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    );
+
+  const persist = async (): Promise<boolean> => {
+    const models = parseModels();
+    const url = baseUrl.trim();
+    if (!url) {
+      pushToast('warning', t('settings.cloudApiNeedUrl'));
+      return false;
+    }
+    if (models.length === 0) {
+      pushToast('warning', t('settings.cloudApiNeedModels'));
+      return false;
+    }
+    await window.somo.providers.save({
+      id: MY_CLOUD_PROVIDER_ID,
+      name: MY_CLOUD_PROVIDER_NAME,
+      kind,
+      baseUrl: url,
+      models,
+      enabled: true,
+      builtin: false,
+      description: 'My Cloud API',
+    });
+    const key = apiKey.trim();
+    if (key) {
+      await window.somo.providers.setKey(MY_CLOUD_PROVIDER_ID, key);
+      setApiKey('');
+      setHasKey(true);
+      pushToast('success', t('settings.cloudApiKeySaved'));
+    }
+    await refreshProviders();
+    return true;
+  };
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (await persist()) pushToast('success', t('settings.cloudApiSaved'));
+    } catch (err) {
+      pushToast('error', errText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const test = async () => {
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      if (!(await persist())) return;
+      const models = parseModels();
+      const res = await window.somo.providers.test(MY_CLOUD_PROVIDER_ID, models[0]);
+      setTestResult(res);
+    } catch (err) {
+      setTestResult({ ok: false, message: errText(err) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const removeKey = async () => {
+    try {
+      if (provider) {
+        await window.somo.providers.deleteKey(MY_CLOUD_PROVIDER_ID);
+        await refreshProviders();
+      }
+      setApiKey('');
+      setHasKey(false);
+      pushToast('success', t('settings.cloudApiKeyRemoved'));
+    } catch (err) {
+      pushToast('error', errText(err));
+    }
+  };
+
+  return (
+    <Card title={t('settings.cloudApiTitle')}>
+      <div className="backend-intro">{t('settings.cloudApiIntro')}</div>
+      <Row label={t('settings.cloudApiKind')} desc={t('settings.cloudApiKindDesc')}>
+        <Segmented
+          value={kind}
+          onChange={(v) => setKind(v)}
+          options={[
+            { value: 'openai', label: t('settings.cloudApiKindOpenai') },
+            { value: 'anthropic', label: t('settings.cloudApiKindAnthropic') },
+          ]}
+        />
+      </Row>
+      <Row label={t('settings.cloudApiBaseUrl')} desc={t('settings.cloudApiBaseUrlDesc')} stack>
+        <input
+          className="input input-mono backend-input"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          placeholder={t('settings.cloudApiBaseUrlPlaceholder')}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </Row>
+      <Row label={t('settings.cloudApiKey')} desc={t('settings.cloudApiKeyDesc')} stack>
+        <div className="key-input-row backend-input">
+          <div className="key-input-wrap">
+            <KeyRound size={15} className="key-input-icon" />
+            <input
+              className="input input-key"
+              type={showKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={hasKey ? t('settings.cloudApiKeyStored') : t('settings.cloudApiKeyPlaceholder')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="key-eye"
+              onClick={() => setShowKey((v) => !v)}
+              aria-label={showKey ? 'Hide' : 'Show'}
+            >
+              {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          {hasKey && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void removeKey()}>
+              {t('settings.cloudApiKeyRemove')}
+            </button>
+          )}
+        </div>
+      </Row>
+      <Row label={t('settings.cloudApiModels')} desc={t('settings.cloudApiModelsDesc')} stack>
+        <input
+          className="input input-mono backend-input"
+          value={modelsText}
+          onChange={(e) => setModelsText(e.target.value)}
+          placeholder={t('settings.cloudApiModelsPlaceholder')}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </Row>
+      <div className="setting-row is-stack">
+        <div className="provider-tools-row">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving}>
+            {saving ? <Spinner size={14} /> : <CheckCircle2 size={15} />}
+            {t('settings.cloudApiSave')}
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void test()} disabled={testing}>
+            {testing ? <Spinner size={14} /> : <Zap size={14} />}
+            {testing ? t('common.testing') : t('settings.cloudApiTest')}
+          </button>
+        </div>
+        {testResult && (
+          <div className={cx('test-result', testResult.ok ? 'is-ok' : 'is-fail')}>
+            {testResult.ok ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+            <div className="test-result-text">
+              <div className="test-result-title">
+                {testResult.ok
+                  ? t('settings.cloudApiTestOk', { ms: testResult.latencyMs ?? 0 })
+                  : t('settings.cloudApiTestFail', { error: testResult.message })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function WebBridgeCard({ settings }: { settings: Settings }) {
+  const t = useT();
+  const update = useAppStore((s) => s.updateSettings);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [status, setStatus] = useState<WebBridgeStatus | null>(null);
+  const [busy, setBusy] = useState<'open' | 'test' | 'stop' | null>(null);
+  const [ackOpen, setAckOpen] = useState(false);
+
+  const enabled = settings.webBridgeEnabled;
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      setStatus(await window.somo.webBridge.status());
+    } catch {
+      /* ignore transient status errors */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+    const timer = window.setInterval(() => void refreshStatus(), 4000);
+    return () => window.clearInterval(timer);
+  }, [
+    refreshStatus,
+    enabled,
+    settings.webBridgePort,
+    settings.webBridgeUrl,
+    settings.webBridgeProfileDir,
+    settings.webBridgeBrowserPath,
+  ]);
+
+  const setEnabled = async (next: boolean) => {
+    await update({ webBridgeEnabled: next });
+    if (!next) {
+      try {
+        setStatus(await window.somo.webBridge.stop());
+      } catch {
+        /* ignore */
+      }
+    } else {
+      void refreshStatus();
+    }
+  };
+
+  const handleToggle = (next: boolean) => {
+    if (next) {
+      let acked = false;
+      try {
+        acked = localStorage.getItem('somo.webBridgeAck') === '1';
+      } catch {
+        acked = false;
+      }
+      if (!acked) {
+        setAckOpen(true);
+        return;
+      }
+    }
+    void setEnabled(next);
+  };
+
+  const openChat = async () => {
+    if (!enabled) {
+      pushToast('warning', t('settings.webNeedEnable'));
+      return;
+    }
+    setBusy('open');
+    try {
+      setStatus(await window.somo.webBridge.openChat());
+    } catch (err) {
+      pushToast('error', t('settings.webActionFailed', { error: errText(err) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const test = async () => {
+    if (!enabled) {
+      pushToast('warning', t('settings.webNeedEnable'));
+      return;
+    }
+    setBusy('test');
+    try {
+      const res = await window.somo.webBridge.test();
+      setStatus(res.status);
+      if (res.ok) pushToast('success', t('settings.webTestOk'));
+      else pushToast('warning', t('settings.webTestFail', { message: res.message }));
+    } catch (err) {
+      pushToast('error', t('settings.webActionFailed', { error: errText(err) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stopBrowser = async () => {
+    setBusy('stop');
+    try {
+      setStatus(await window.somo.webBridge.stop());
+    } catch (err) {
+      pushToast('error', t('settings.webActionFailed', { error: errText(err) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const browseBrowser = async () => {
+    const files = await window.somo.app.selectFiles(t('settings.webBrowserPath'), [
+      { name: 'Executable', extensions: ['exe'] },
+      { name: 'All files', extensions: ['*'] },
+    ]);
+    if (files && files[0]) await update({ webBridgeBrowserPath: files[0] });
+  };
+
+  const browseProfile = async () => {
+    const dir = await window.somo.app.selectDirectory(t('settings.webProfileDir'));
+    if (dir) await update({ webBridgeProfileDir: dir });
+  };
+
+  const openProfile = async () => {
+    const dir = status?.profileDir || '';
+    if (!dir) return;
+    const err = await window.somo.app.openPath(dir);
+    if (err) pushToast('error', err);
+  };
+
+  const detectedBrowser = status?.browserPath || '';
+  const browserDesc = settings.webBridgeBrowserPath
+    ? t('settings.webBrowserPathDesc')
+    : detectedBrowser
+      ? t('settings.webBrowserAuto', { path: detectedBrowser })
+      : t('settings.webBrowserNone');
+
+  const statusLabel = !status
+    ? '—'
+    : status.error
+      ? t('settings.webStatusError', { error: status.error })
+      : !status.running
+        ? t('settings.webStatusStopped')
+        : status.ready
+          ? t('settings.webStatusReady')
+          : t('settings.webStatusRunning');
+  const statusTone: 'green' | 'red' | 'blue' | 'neutral' = !status || !status.running
+    ? 'neutral'
+    : status.error
+      ? 'red'
+      : status.ready
+        ? 'green'
+        : 'blue';
+
+  return (
+    <>
+      <Card title={t('settings.webTitle')}>
+        <div className="backend-intro">{t('settings.webIntro')}</div>
+        <Row label={t('settings.webEnable')} desc={t('settings.webEnableDesc')}>
+          <Switch checked={enabled} onChange={handleToggle} ariaLabel={t('settings.webEnable')} />
+        </Row>
+        <Row label={t('settings.webStatus')} desc={t('settings.webStatusHint')} stack>
+          <div className="web-status-row">
+            <Tag tone={statusTone}>{statusLabel}</Tag>
+            {status?.pageUrl && (
+              <code className="path-code" title={status.pageUrl}>
+                {status.pageUrl}
+              </code>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void refreshStatus()}>
+              <RefreshCw size={13} />
+              {t('common.refresh')}
+            </button>
+          </div>
+          <div className="web-actions-row">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void openChat()} disabled={!enabled || busy !== null}>
+              {busy === 'open' ? <Spinner size={13} /> : <MessageSquare size={14} />}
+              {t('settings.webOpenChat')}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void test()} disabled={!enabled || busy !== null}>
+              {busy === 'test' ? <Spinner size={13} /> : <ShieldCheck size={14} />}
+              {busy === 'test' ? t('common.testing') : t('settings.webTest')}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void stopBrowser()} disabled={busy !== null || !status?.running}>
+              {busy === 'stop' ? <Spinner size={13} /> : <Square size={13} />}
+              {t('settings.webStop')}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void openProfile()}>
+              <FolderOpen size={14} />
+              {t('settings.webOpenProfile')}
+            </button>
+          </div>
+        </Row>
+        <Row label={t('settings.webUrl')} desc={t('settings.webUrlDesc')} stack>
+          <TextSetting
+            value={settings.webBridgeUrl}
+            placeholder="https://chat.deepseek.com"
+            mono
+            onCommit={(v) => void update({ webBridgeUrl: v.trim() })}
+          />
+        </Row>
+        <Row label={t('settings.webBrowserPath')} desc={browserDesc} stack>
+          <TextSetting
+            value={settings.webBridgeBrowserPath}
+            placeholder={detectedBrowser || 'msedge.exe / chrome.exe'}
+            mono
+            onCommit={(v) => void update({ webBridgeBrowserPath: v.trim() })}
+            action={
+              <>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void browseBrowser()}>
+                  {t('common.browse')}
+                </button>
+                {settings.webBridgeBrowserPath && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void update({ webBridgeBrowserPath: '' })}>
+                    {t('common.reset')}
+                  </button>
+                )}
+              </>
+            }
+          />
+        </Row>
+        <Row label={t('settings.webPort')} desc={t('settings.webPortDesc')}>
+          <NumberSetting value={settings.webBridgePort} min={1024} max={65535} step={1} onChange={(n) => void update({ webBridgePort: n })} />
+        </Row>
+        <Row label={t('settings.webProfileDir')} desc={t('settings.webProfileDirDesc')} stack>
+          <TextSetting
+            value={settings.webBridgeProfileDir}
+            placeholder={status?.profileDir || ''}
+            mono
+            onCommit={(v) => void update({ webBridgeProfileDir: v.trim() })}
+            action={
+              <>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void browseProfile()}>
+                  {t('common.browse')}
+                </button>
+                {settings.webBridgeProfileDir && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void update({ webBridgeProfileDir: '' })}>
+                    {t('common.reset')}
+                  </button>
+                )}
+              </>
+            }
+          />
+        </Row>
+        <Row label={t('settings.webTimeout')} desc={t('settings.webTimeoutDesc')}>
+          <NumberSetting
+            value={settings.webBridgeTimeoutSec}
+            min={30}
+            max={1800}
+            step={10}
+            onChange={(n) => void update({ webBridgeTimeoutSec: n })}
+            suffix={t('settings.seconds')}
+          />
+        </Row>
+        <Row label={t('settings.webSendDelay')} desc={t('settings.webSendDelayDesc')}>
+          <NumberSetting
+            value={settings.webBridgeSendDelayMs}
+            min={0}
+            max={10000}
+            step={100}
+            onChange={(n) => void update({ webBridgeSendDelayMs: n })}
+            suffix="ms"
+          />
+        </Row>
+      </Card>
+
+      <div className="inline-warning">
+        <AlertTriangle size={15} />
+        <span>{t('settings.webWarning')}</span>
+      </div>
+
+      <ConfirmDialog
+        open={ackOpen}
+        title={t('settings.webAckTitle')}
+        body={t('settings.webAckBody')}
+        confirmLabel={t('settings.webAckConfirm')}
+        cancelLabel={t('common.cancel')}
+        onCancel={() => setAckOpen(false)}
+        onConfirm={() => {
+          try {
+            localStorage.setItem('somo.webBridgeAck', '1');
+          } catch {
+            /* ignore */
+          }
+          setAckOpen(false);
+          void setEnabled(true);
+        }}
+      />
+    </>
+  );
+}
+
+function BackendsSection({ settings }: { settings: Settings }) {
+  const t = useT();
+  return (
+    <div className="settings-section">
+      <div className="settings-section-head">
+        <h2 className="settings-section-title">{t('settings.navBackends')}</h2>
+        <p className="settings-section-desc">{t('settings.backendsDesc')}</p>
+      </div>
+
+      <CloudApiCard />
+      <div className="settings-tip">
+        <Info size={14} />
+        <span>{t('settings.cloudApiNote')}</span>
+      </div>
+
+      <WebBridgeCard settings={settings} />
+    </div>
+  );
+}
+
 function PermissionsSection({ settings }: { settings: Settings }) {
   const t = useT();
   const update = useAppStore((s) => s.updateSettings);
@@ -818,6 +1348,7 @@ export function SettingsPage() {
           {section === 'general' && <GeneralSection settings={settings} />}
           {section === 'appearance' && <AppearanceSection settings={settings} />}
           {section === 'models' && <ModelsSection settings={settings} />}
+          {section === 'backends' && <BackendsSection settings={settings} />}
           {section === 'permissions' && <PermissionsSection settings={settings} />}
           {section === 'data' && <DataSection settings={settings} />}
         </div>

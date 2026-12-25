@@ -73,6 +73,12 @@ const api: SomoApi = {
     addProject: (projectPath) => ipcRenderer.invoke('sessions:add-project', projectPath),
     removeProject: (projectPath) => ipcRenderer.invoke('sessions:remove-project', projectPath),
   },
+  webBridge: {
+    status: () => ipcRenderer.invoke('webBridge:status'),
+    openChat: () => ipcRenderer.invoke('webBridge:open'),
+    test: () => ipcRenderer.invoke('webBridge:test'),
+    stop: () => ipcRenderer.invoke('webBridge:stop'),
+  },
   chat: {
     onEvent: (callback) => subscribe('chat:event', callback),
     send: (payload) => ipcRenderer.invoke('chat:send', payload),

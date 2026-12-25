@@ -20,7 +20,7 @@ import type {
 import { parseModelRef } from '@shared/defaults';
 
 export type View = 'chat' | 'models' | 'skills' | 'settings';
-export type SettingsSection = 'general' | 'appearance' | 'models' | 'permissions' | 'data';
+export type SettingsSection = 'general' | 'appearance' | 'models' | 'backends' | 'permissions' | 'data';
 export type ModelsTab = 'local' | 'api';
 
 export interface Toast {
@@ -574,6 +574,10 @@ export const useAppStore = create<AppState>((set, get) => {
           pushToast('warning', 'This provider is disabled. Enable it in Models → API Providers.');
           return;
         }
+      }
+      if (parsed.source === 'web' && !get().settings?.webBridgeEnabled) {
+        pushToast('warning', 'The web chat bridge is disabled. Enable it in Settings → Cloud & Web.');
+        return;
       }
       set({ selectedModelRef: ref });
       const activeId = get().activeSessionId;

@@ -39,6 +39,27 @@ function sanitizeSettings(input: Partial<Settings>, base: Settings): Settings {
   if (typeof merged.ollamaUrl !== 'string' || !merged.ollamaUrl.trim()) merged.ollamaUrl = DEFAULT_SETTINGS.ollamaUrl;
   merged.ollamaUrl = merged.ollamaUrl.trim().replace(/\/+$/, '');
   if (typeof merged.runtimePath !== 'string') merged.runtimePath = '';
+  merged.webBridgeEnabled = merged.webBridgeEnabled === true;
+  if (typeof merged.webBridgeUrl !== 'string' || !/^https?:\/\//i.test(merged.webBridgeUrl.trim())) {
+    merged.webBridgeUrl = DEFAULT_SETTINGS.webBridgeUrl;
+  }
+  merged.webBridgeUrl = merged.webBridgeUrl.trim();
+  if (typeof merged.webBridgeBrowserPath !== 'string') merged.webBridgeBrowserPath = '';
+  merged.webBridgeBrowserPath = merged.webBridgeBrowserPath.trim();
+  const webPort = Number(merged.webBridgePort);
+  merged.webBridgePort = Number.isFinite(webPort)
+    ? Math.round(clamp(webPort, 1024, 65535))
+    : DEFAULT_SETTINGS.webBridgePort;
+  if (typeof merged.webBridgeProfileDir !== 'string') merged.webBridgeProfileDir = '';
+  merged.webBridgeProfileDir = merged.webBridgeProfileDir.trim();
+  const webTimeout = Number(merged.webBridgeTimeoutSec);
+  merged.webBridgeTimeoutSec = Number.isFinite(webTimeout)
+    ? Math.round(clamp(webTimeout, 30, 1800))
+    : DEFAULT_SETTINGS.webBridgeTimeoutSec;
+  const webDelay = Number(merged.webBridgeSendDelayMs);
+  merged.webBridgeSendDelayMs = Number.isFinite(webDelay)
+    ? Math.round(clamp(webDelay, 0, 10000))
+    : DEFAULT_SETTINGS.webBridgeSendDelayMs;
   merged.autoApproveRead = merged.autoApproveRead !== false;
   merged.checkUpdates = merged.checkUpdates !== false;
   merged.telemetry = false;

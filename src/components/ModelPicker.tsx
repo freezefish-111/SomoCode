@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
-import { Check, ChevronDown, Cpu, HardDrive, Cloud, Boxes, Search, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, Cpu, HardDrive, Cloud, Boxes, Search, SlidersHorizontal, Globe } from 'lucide-react';
 import type { ModelInfo } from '@shared/types';
 import { formatBytes, formatParams, parseModelRef } from '@shared/defaults';
 import { useAppStore } from '@/store/useAppStore';
@@ -17,6 +17,8 @@ function sourceLabel(m: ModelInfo): string {
       return 'Ollama';
     case 'api':
       return m.providerName || 'API';
+    case 'web':
+      return m.providerName || 'Web Chat';
     default:
       return '';
   }
@@ -31,6 +33,8 @@ function sourceIcon(source: ModelInfo['source']) {
       return Cpu;
     case 'api':
       return Cloud;
+    case 'web':
+      return Globe;
     default:
       return Boxes;
   }
@@ -47,6 +51,8 @@ export function displayNameForRef(ref: string): string {
       return (parsed.path.split(/[\\/]/).pop() || 'GGUF').replace(/\.gguf$/i, '');
     case 'api':
       return parsed.model;
+    case 'web':
+      return 'DeepSeek Web';
     default:
       return 'SomaCoder-4B';
   }
@@ -83,7 +89,7 @@ export function ModelPicker({ variant = 'bar' }: { variant?: 'bar' | 'hero' }) {
           [m.name, m.providerName || '', m.quantization || '', m.architecture || '', m.source].some((v) => v.toLowerCase().includes(q)),
         )
       : models;
-    const order: ModelInfo['source'][] = ['bundled', 'gguf', 'ollama', 'api'];
+    const order: ModelInfo['source'][] = ['bundled', 'gguf', 'ollama', 'api', 'web'];
     return order
       .map((source) => ({ source, items: filtered.filter((m) => m.source === source) }))
       .filter((g) => g.items.length > 0);
@@ -94,6 +100,7 @@ export function ModelPicker({ variant = 'bar' }: { variant?: 'bar' | 'hero' }) {
     gguf: 'Local GGUF',
     ollama: 'Ollama',
     api: 'API',
+    web: 'Web chat',
   };
 
   const select = (m: ModelInfo) => {

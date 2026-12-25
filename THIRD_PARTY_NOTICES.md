@@ -63,8 +63,30 @@ Bundled into the renderer or used at build time (all via npm):
 The SomoCode icon set (`resources/icon.svg`, `resources/icon.png`, `build/`) is original
 artwork created for this project and is covered by the project's MIT License.
 
+## Web chat bridge & external services
+
+SomoCode's optional web chat bridge (Settings → Cloud & Web) is original code that
+controls a locally launched Microsoft Edge / Google Chrome window through the public
+Chrome DevTools Protocol. It does not bundle or copy source code from
+[EAgent](https://github.com/YaoGaoChaoLe/EAgent) (GPL-3.0); only the general idea of
+using a web chat page as a coding backend was inspired by that project.
+
+- **Microsoft Edge / Google Chrome** are not bundled. If installed on the machine they
+  are launched as separate processes with a dedicated user-data directory and a local
+  debugging port. Their own licenses apply.
+- **DeepSeek** (`https://chat.deepseek.com`, the default web chat URL) and any other
+  web chat provider you configure are third-party services governed by their own terms
+  of service and privacy policies. Automating a consumer web chat may violate those
+  terms; enabling the bridge is opt-in, gated by a risk notice, and done at your own
+  risk with your own account. SomoCode is not affiliated with or endorsed by DeepSeek.
+- No credential is read, exported, or stored by SomoCode for the web bridge; the
+  browser's own profile directory stores the session.
+
 ## Acknowledgements
 
 SomoCode is inspired by the open-source coding-agent experience of OpenCode and the
 broader local-LLM community (llama.cpp, Ollama, Qwen, Unsloth). It is an independent
-project and is not affiliated with or endorsed by any of them.
+project and is not affiliated with or endorsed by any of them. Some agent-workbench
+ideas (Plan/Build modes, workspace checkpoints, web page reading, and the web chat
+bridge) were inspired by the [EAgent](https://github.com/YaoGaoChaoLe/EAgent) project
+(GPL-3.0); all SomoCode implementations are original code.

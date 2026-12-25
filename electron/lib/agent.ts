@@ -23,11 +23,12 @@ import type { SkillsService } from './skills';
 import type { SnapshotService } from './snapshots';
 import { TOOL_DEFINITIONS, executeTool, isToolAllowedInPlan, permissionForTool, summarizeToolCall } from './tools';
 import { streamChat, type LlmMessage, type LlmToolCall } from './llm';
+import { buildWebToolProtocol, flattenWebMessages, parseWebReply, type WebBridgeService } from './webbridge';
 
 type Emit = (channel: string, payload: unknown) => void;
 
 interface ModelTarget {
-  kind: 'openai' | 'anthropic';
+  kind: 'openai' | 'anthropic' | 'web';
   baseUrl: string;
   apiKey?: string;
   model: string;
@@ -207,6 +208,7 @@ export class AgentService {
     private readonly sessions: SessionStore,
     private readonly runtime: LlamaRuntime,
     private readonly snapshots: SnapshotService,
+    private readonly webBridge: WebBridgeService,
     private readonly emit: Emit,
   ) {}
 
@@ -326,6 +328,19 @@ export class AgentService {
         label: parsed.name,
       };
     }
+    if (parsed.source === 'web') {
+      if (!settings.webBridgeEnabled) {
+        throw new Error('The web chat bridge is disabled. Enable it in Settings → Cloud & Web.');
+      }
+      return {
+        kind: 'web',
+        baseUrl: '',
+        model: parsed.id,
+        local: false,
+        llamaCpp: false,
+        label: 'DeepSeek Web',
+      };
+    }
     if (parsed.source === 'api') {
       const provider = this.providers.get(parsed.providerId);
       if (!provider) throw new Error(`Provider "${parsed.providerId}" was not found.`);
@@ -400,10 +415,13 @@ export class AgentService {
       ];
       llmMessages = coalesceRoles(llmMessages);
 
-      const promptBudget = Math.max(
-        5000,
-        Math.floor((settings.contextSize - Math.min(settings.maxTokens, settings.contextSize * 0.5)) * 3.1) - 2600,
-      );
+      const promptBudget =
+        target.kind === 'web'
+          ? 80_000
+          : Math.max(
+              5000,
+              Math.floor((settings.contextSize - Math.min(settings.maxTokens, settings.contextSize * 0.5)) * 3.1) - 2600,
+            );
 
       let finished = false;
       let hitStepLimit = false;
@@ -420,69 +438,96 @@ export class AgentService {
             ? TOOL_DEFINITIONS.filter((tool) => isToolAllowedInPlan(tool.name))
             : TOOL_DEFINITIONS
           : [];
-        let result;
-        let attempts = 0;
-        while (true) {
-          attempts++;
-          try {
-            result = await streamChat({
-              kind: target.kind,
-              baseUrl: target.baseUrl,
-              apiKey: target.apiKey,
-              model: target.model,
-              llamaCpp: target.llamaCpp,
-              messages: stepMessages,
-              tools: stepTools,
-              temperature: settings.temperature,
-              topP: settings.topP,
-              maxTokens: settings.maxTokens,
-              reasoningEffort: settings.reasoningEffort,
-              signal: active.controller.signal,
-              onText: (delta) => {
-                if (!stepTextPart) {
-                  stepTextPart = { type: 'text', text: '' };
-                  assistantParts.push(stepTextPart);
-                }
-                stepTextPart.text += delta;
-                this.sendEvent({ type: 'delta', sessionId, kind: 'text', delta });
-              },
-              onReasoning: (delta) => {
-                if (!stepReasoningPart) {
-                  stepReasoningPart = { type: 'reasoning', text: '' };
-                  // Reasoning belongs before the text it precedes; place it at the right position for this step.
-                  const textIndex = stepTextPart ? assistantParts.indexOf(stepTextPart) : -1;
-                  if (textIndex >= 0) assistantParts.splice(textIndex, 0, stepReasoningPart);
-                  else assistantParts.push(stepReasoningPart);
-                }
-                stepReasoningPart.text += delta;
-                this.sendEvent({ type: 'delta', sessionId, kind: 'reasoning', delta });
-              },
+        const pushTextDelta = (delta: string) => {
+          if (!stepTextPart) {
+            stepTextPart = { type: 'text', text: '' };
+            assistantParts.push(stepTextPart);
+          }
+          stepTextPart.text += delta;
+          this.sendEvent({ type: 'delta', sessionId, kind: 'text', delta });
+        };
+        let result: { text: string; reasoning?: string; toolCalls: LlmToolCall[] };
+        if (target.kind === 'web') {
+          // Web chats cannot call functions natively: inject the tool protocol into the prompt,
+          // stream the visible answer and parse fenced somo-tool blocks back into tool calls.
+          const allowedNames = toolsEnabled ? stepTools.map((t) => t.name) : [];
+          const webPrompt = flattenWebMessages([
+            { role: 'system', content: `${systemPrompt}${buildWebToolProtocol(toolsEnabled ? stepTools : [])}` },
+            ...stepMessages.filter((m) => m.role !== 'system'),
+          ]);
+          const webResult = await this.webBridge.chat({
+            prompt: webPrompt,
+            signal: active.controller.signal,
+            onText: pushTextDelta,
+          });
+          const parsed = parseWebReply(webResult.raw, allowedNames);
+          if (parsed.errors.length > 0) {
+            this.sendEvent({
+              type: 'notice',
+              sessionId,
+              level: 'warning',
+              message: `The web chat returned an invalid tool call: ${parsed.errors[0]}`,
             });
-            break;
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            const isAbort = active.controller.signal.aborted || (err instanceof Error && err.name === 'AbortError');
-            if (isAbort) throw new DOMException('Aborted', 'AbortError');
-            // Some local models do not support function calling; retry once without tools.
-            if (toolsEnabled && attempts === 1 && /does not support tools|tools? (are )?not supported|tool calling/i.test(msg)) {
-              toolsEnabled = false;
-              this.sendEvent({
-                type: 'notice',
-                sessionId,
-                level: 'warning',
-                message: 'This model does not support tool calling. Continuing in chat-only mode.',
+          }
+          result = { text: parsed.text, toolCalls: toolsEnabled ? parsed.toolCalls : [] };
+        } else {
+          let attempts = 0;
+          while (true) {
+            attempts++;
+            try {
+              result = await streamChat({
+                kind: target.kind,
+                baseUrl: target.baseUrl,
+                apiKey: target.apiKey,
+                model: target.model,
+                llamaCpp: target.llamaCpp,
+                messages: stepMessages,
+                tools: stepTools,
+                temperature: settings.temperature,
+                topP: settings.topP,
+                maxTokens: settings.maxTokens,
+                reasoningEffort: settings.reasoningEffort,
+                signal: active.controller.signal,
+                onText: pushTextDelta,
+                onReasoning: (delta) => {
+                  if (!stepReasoningPart) {
+                    stepReasoningPart = { type: 'reasoning', text: '' };
+                    // Reasoning belongs before the text it precedes; place it at the right position for this step.
+                    const textIndex = stepTextPart ? assistantParts.indexOf(stepTextPart) : -1;
+                    if (textIndex >= 0) assistantParts.splice(textIndex, 0, stepReasoningPart);
+                    else assistantParts.push(stepReasoningPart);
+                  }
+                  stepReasoningPart.text += delta;
+                  this.sendEvent({ type: 'delta', sessionId, kind: 'reasoning', delta });
+                },
               });
-              continue;
+              break;
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              const isAbort = active.controller.signal.aborted || (err instanceof Error && err.name === 'AbortError');
+              if (isAbort) throw new DOMException('Aborted', 'AbortError');
+              // Some local models do not support function calling; retry once without tools.
+              if (toolsEnabled && attempts === 1 && /does not support tools|tools? (are )?not supported|tool calling/i.test(msg)) {
+                toolsEnabled = false;
+                this.sendEvent({
+                  type: 'notice',
+                  sessionId,
+                  level: 'warning',
+                  message: 'This model does not support tool calling. Continuing in chat-only mode.',
+                });
+                continue;
+              }
+              throw err;
             }
-            throw err;
+          }
+
+          if (result.reasoning && !stepReasoningPart) {
+            // Non-streaming providers may return reasoning without deltas; keep the transcript complete.
+            const rp: ReasoningPart = { type: 'reasoning', text: result.reasoning };
+            assistantParts.push(rp);
           }
         }
 
-        if (result.reasoning && !stepReasoningPart) {
-          // Non-streaming providers may return reasoning without deltas; keep the transcript complete.
-          const rp: ReasoningPart = { type: 'reasoning', text: result.reasoning };
-          assistantParts.push(rp);
-        }
         if (result.text && !stepTextPart) {
           const tp: TextPart = { type: 'text', text: result.text };
           assistantParts.push(tp);
